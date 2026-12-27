@@ -218,7 +218,7 @@ function prefs(){
   if(!D||!idle())return;
   const s={...cfg()}; let people=members();
   const group=t=>`<small class="group">${t}</small>`;
-  $('box').innerHTML=`<b>Settings</b>
+  $('box').innerHTML=`<b tabindex="-1" autofocus style="outline:none">Settings</b>
   ${group('App name')}<input id="s_title" value="${esc(s.title)}">
   ${group('People')}<div class="icons" id="s_people"></div><div class="addrow"><input id="s_new" placeholder="Add a name"><button type="button" id="s_add">Add</button></div>
   <small>Renaming someone doesn’t change their past entries.</small>
@@ -393,7 +393,7 @@ function spentView(){
   const icon=(name,more)=>more?svg(7):iconFor(name);
   const radar=n<3?'':`<svg class="radar" viewBox="0 0 360 370">${[30,54,78].map(r=>`<polygon class="web" points="${poly(()=>r)}"/>`).join('')}<polygon class="shape" points="${poly(x=>12+66*Math.min(1,x[1]/top))}"/>${points.map(([name,v,more],i)=>{const [x,y]=pt(i,132);return `<g transform="translate(${x},${y})" ${more?'class="more"':''}>${more?'<rect x="-36" y="-40" width="72" height="74" rx="12"/>':''}${icon(name,more).replace('class="ico"','class="ico" x="-14" y="-34" width="28" height="28"')}<text y="11">${pct(v)}</text><text class="name" y="26">${esc(name.length>13?name.slice(0,12)+'…':name)}</text></g>`}).join('')}</svg>`;
   const rows=list.map(([name,v],i)=>`<div class="item spent ${hiddenCount&&i>=7?'rest':''}" style="display:block"><div class="item" style="padding:0;border:0"><span>${iconFor(name)}${esc(name)}<small>${pct(v)} of spending</small></span><b>${rp(v)}</b></div><div class="bar"><i style="width:${v/top*100}%"></i></div></div>`).join('');
-  $('box').innerHTML=`<small>Total spent in ${label(D.month)}</small><div class="big">${rp(total)}</div>${radar}${hiddenCount?`<small>Tap “+${hiddenCount} more” to jump to them.</small>`:''}${rows||'<div class="item"><small>No spending recorded this month yet.</small></div>'}<button class="main full" onclick="box.close()">Done</button>`;
+  $('box').innerHTML=`<small tabindex="-1" autofocus style="outline:none">Total spent in ${label(D.month)}</small><div class="big">${rp(total)}</div>${radar}${hiddenCount?`<small>Tap “+${hiddenCount} more” to jump to them.</small>`:''}${rows||'<div class="item"><small>No spending recorded this month yet.</small></div>'}<button class="main full" onclick="box.close()">Done</button>`;
   const more=$('box').querySelector('g.more');
   if(more)more.onclick=()=>{
     const rest=[...$('box').querySelectorAll('.rest')];
@@ -402,6 +402,7 @@ function spentView(){
   };
   $('box').showModal();
   $('box').scrollTop=0; // start at the total, not at the Done button
+  requestAnimationFrame(()=>$('box').scrollTop=0);
 }
 function enhance(){
   const view=$('view'), scope=tab+D.month;
