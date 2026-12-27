@@ -16,7 +16,7 @@ A free household budget app built on Google Sheets and Apps Script. Your data st
 1. Create a new Google Sheet, then open **Extensions > Apps Script**.
 2. Replace everything in `Code.gs` with this repository's `Code.gs`.
 3. Click **+ > HTML**, name it `Index`, and paste in `Index.html`. Save.
-4. Select the `setup` function in the toolbar, click **Run**, and allow access.
+4. Select the `setup` function in the toolbar, click **Run**, and allow access. (The app also runs it on first visit if you skip this.)
 5. **Deploy > New deployment > Web app**. Execute as: *User accessing the web app*. Access: *Anyone with Google account*.
 6. Open the web app link. Tap **Settings** to add your names and currency.
 7. To share, give your household edit access to the Sheet and send them the link.

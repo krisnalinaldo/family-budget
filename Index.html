@@ -73,6 +73,10 @@ dialog{background:#1d4945}dialog::backdrop{background:#04110fb3}#msg{background:
 .radar{display:block;width:100%;max-width:420px;margin:8px auto}.radar .web{fill:none;stroke:var(--line)}.radar .shape{fill:var(--blue);fill-opacity:.2;stroke:var(--blue);stroke-width:1.5;stroke-linejoin:round}
 .radar text{fill:var(--ink);font-size:13px;font-weight:600;text-anchor:middle}.radar .name{fill:var(--mute);font-size:12px;font-weight:400}.radar .ico{margin:0;stroke-width:1.4}
 dialog{max-height:92vh}
+.group{display:block;margin:18px 4px 2px;font-weight:600;color:var(--ink)}
+.addrow{display:flex;gap:8px;margin-top:8px}.addrow input{margin:0}.addrow button{flex:none}
+.icons .dot{width:38px;height:38px;border-radius:50%;padding:0}.icons .dot.on{background-clip:content-box;padding:4px;border:2px solid var(--ink)}
+.preview{margin:18px 0 6px;padding:12px 16px}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
 <header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()">Settings</button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
@@ -190,15 +194,35 @@ function confirmRemove(name,fn,arg){
 }
 function prefs(){
   if(!D||!idle())return;
-  const s=cfg(), field=(k,t,type='text')=>`<small style="margin-top:10px">${t}</small><input id="s_${k}" type="${type}" value="${esc(s[k])}">`;
-  $('box').innerHTML=`<b>Settings</b>${field('title','App name')}${field('members','People, separated by commas')}${field('currency','Currency symbol')}${field('locale','Number format, e.g. en-US or id-ID')}${field('color','Accent colour','color')}<button class="main full" id="ok">Save</button><button class="link full" onclick="box.close()">Cancel</button>`;
+  const s={...cfg()}; let people=members();
+  const group=t=>`<small class="group">${t}</small>`;
+  $('box').innerHTML=`<b>Settings</b>
+  ${group('App name')}<input id="s_title" value="${esc(s.title)}">
+  ${group('People')}<div class="icons" id="s_people"></div><div class="addrow"><input id="s_new" placeholder="Add a name"><button type="button" id="s_add">Add</button></div>
+  <small>Renaming someone doesn’t change their past entries.</small>
+  ${group('Currency')}<div class="icons" id="s_money"></div><input id="s_currency" placeholder="Or type your own symbol" value="${esc(s.currency)}">
+  ${group('Number style')}<select id="s_locale">${[...new Set(['en-US','id-ID','de-DE','en-IN',s.locale])].map(l=>`<option value="${esc(l)}" ${l===s.locale?'selected':''}>${(1234567).toLocaleString(l)}</option>`).join('')}</select>
+  ${group('Accent colour')}<div class="icons" id="s_colors"></div>
+  <div class="card preview"><small>Preview</small><div class="big" id="s_preview"></div></div>
+  <button class="main full" id="ok">Save</button><button class="link full" onclick="box.close()">Cancel</button>`;
+  const chip=(text,on,click,label)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=on?'on':'';b.onclick=click;if(label)b.setAttribute('aria-label',label);return b};
+  const paint=()=>{
+    $('s_people').replaceChildren(...people.map((n,k)=>chip(n+'  ×',false,()=>{people.splice(k,1);paint()},'Remove '+n)));
+    $('s_money').replaceChildren(...['$','€','£','Rp','¥','₹','RM'].map(c=>chip(c,c===$('s_currency').value,()=>{$('s_currency').value=c;paint()})));
+    $('s_colors').replaceChildren(...[['#e2b48f','Sand'],['#8fd3b6','Mint'],['#9cc9f5','Sky'],['#f2a7b8','Rose'],['#e8d27a','Gold'],['#c9b6f2','Lilac']].map(([c,n])=>{const b=chip('',c===s.color,()=>{s.color=c;paint()},n);b.classList.add('dot');b.style.background=c;return b}));
+    $('s_preview').textContent=$('s_currency').value+' '+(1234567).toLocaleString($('s_locale').value);
+    $('s_preview').style.color=s.color;
+  };
+  const add=()=>{const n=$('s_new').value.replace(/,/g,'').trim();if(n&&!people.includes(n))people.push(n);$('s_new').value='';paint()};
+  $('s_add').onclick=add;$('s_new').onkeydown=e=>{if(e.key==='Enter')add()};
+  $('s_currency').oninput=$('s_locale').onchange=paint;
   $('ok').onclick=()=>{
-    const n=Object.fromEntries(['title','members','currency','locale','color'].map(k=>[k,$('s_'+k).value.trim()]));
-    try{(1).toLocaleString(n.locale||undefined)}catch(e){toast('That number format is not valid',2500);$('box').close();return}
+    add();
+    const n={title:$('s_title').value.trim(),members:people.join(', '),currency:$('s_currency').value.trim(),locale:$('s_locale').value,color:s.color};
     loading=true;ver++;$('box').close();toast('Saving…');
     send('saveSettings',[n,D.month],d=>{loading=false;D=d;draw();toast('Saved',1200)},e=>{loading=false;toast(e.message+' (tap to close)')});
   };
-  $('box').showModal();
+  paint();$('box').showModal();
 }
 function go(t){tab=t;draw();const v=$('view');v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter')}
 function transfer(){

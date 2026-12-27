@@ -13,6 +13,7 @@ const safe = s => String(s || '').trim().replace(/^=/, "'=");
 const months = () => [...new Set(rows('Budget').map(r => ym(r.v[0])))].sort();
 
 function doGet() {
+  setup(); // creates any missing tabs on first visit
   return HtmlService.createHtmlOutputFromFile('Index').setTitle(settings().title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
