@@ -75,14 +75,14 @@ dialog{background:#1d4945}dialog::backdrop{background:#04110fb3}#msg{background:
 dialog{max-height:92vh}
 .group{display:block;margin:18px 4px 2px;font-weight:600;color:var(--ink)}
 .addrow{display:flex;gap:8px;margin-top:8px}.addrow input{margin:0}.addrow button{flex:none}
-#s_colors .dot{width:38px;height:38px;border-radius:50%;padding:0}#s_colors .dot.on{background-clip:content-box;padding:4px;border:2px solid var(--ink)}
+.colors .dot{width:38px;height:38px;border-radius:50%;padding:0}.colors .dot.on{background-clip:content-box;padding:4px;border:2px solid var(--ink)}
 .preview{margin:18px 0 6px;padding:12px 16px}
 #set svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;vertical-align:middle}
 .main,#add,.icons .on{color:var(--on,#17302d)}
-.colors{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}#s_colors{display:contents}
-#s_custom{width:38px;height:38px;margin:0;padding:0;border-radius:50%;cursor:pointer;-webkit-appearance:none;appearance:none;background:conic-gradient(#f66,#fc5,#6d8,#5cf,#a8f,#f66)}
-#s_custom::-webkit-color-swatch-wrapper{padding:0}#s_custom::-webkit-color-swatch{opacity:0;border:0}#s_custom::-moz-color-swatch{opacity:0}
-#s_custom.on{background:none;border:2px solid var(--ink);padding:3px}#s_custom.on::-webkit-color-swatch{opacity:1;border-radius:50%}#s_custom.on::-moz-color-swatch{opacity:1;border:0;border-radius:50%}
+.colors{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}#s_colors,#s_bgs{display:contents}
+.pick{width:38px;height:38px;margin:0;padding:0;border-radius:50%;cursor:pointer;-webkit-appearance:none;appearance:none;background:conic-gradient(#f66,#fc5,#6d8,#5cf,#a8f,#f66)}
+.pick::-webkit-color-swatch-wrapper{padding:0}.pick::-webkit-color-swatch{opacity:0;border:0}.pick::-moz-color-swatch{opacity:0}
+.pick.on{background:none;border:2px solid var(--ink);padding:3px}.pick.on::-webkit-color-swatch{opacity:1;border-radius:50%}.pick.on::-moz-color-swatch{opacity:1;border:0;border-radius:50%}
 .group+input,.group+select{margin-top:4px}
 dialog select{-webkit-appearance:none;appearance:none;padding:13px 44px 13px 14px;text-overflow:ellipsis;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a9c2bc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 16px center/12px 8px}
 dialog select[hidden]{display:none}
@@ -102,6 +102,15 @@ html.narrow body{width:var(--w);max-width:var(--w);margin:0}
 html.narrow nav{right:auto;width:calc(var(--w) - 20px)}
 html.narrow dialog{width:var(--w);max-width:var(--w);margin-left:0}
 html.narrow #msg{left:calc(var(--w) / 2);max-width:calc(var(--w) - 24px)}dialog input,dialog select{min-width:0;max-width:100%}
+/* theme-driven surfaces */
+body{background:radial-gradient(120% 70% at 80% 0%,var(--glow),var(--bg) 50%,var(--deep)) fixed var(--bg)}
+h1,h2,.big,dialog>b{font-family:var(--head)}
+:root[data-font=rounded] :is(body,button,input,select),:root[data-font=mono] :is(body,button,input,select){font-family:var(--head)}
+:root[data-font=mono] .big{font-size:30px;letter-spacing:-1px}
+dialog{background:var(--sheet);padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+#msg{background:var(--sheet);color:var(--ink);top:calc(10px + env(safe-area-inset-top,0px))}
+.seg .on{background:var(--card);box-shadow:0 1px 4px #0003}
+button,.item,nav{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
 <header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M18.54 10.13L21.09 10.56L21.09 13.44L18.54 13.87L17.95 15.3L19.44 17.41L17.41 19.44L15.3 17.95L13.87 18.54L13.44 21.09L10.56 21.09L10.13 18.54L8.7 17.95L6.59 19.44L4.56 17.41L6.05 15.3L5.46 13.87L2.91 13.44L2.91 10.56L5.46 10.13L6.05 8.7L4.56 6.59L6.59 4.56L8.7 6.05L10.13 5.46L10.56 2.91L13.44 2.91L13.87 5.46L15.3 6.05L17.41 4.56L19.44 6.59L17.95 8.7z"/></svg></button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
@@ -129,7 +138,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
 let D, tab='home', ver=0, syncing=false;
 // Changes show on screen at once, then are saved to the sheet one by one
-const VERSION=13;
+const VERSION=15;
 const checkVersion=d=>{outdated=!!d&&d.version!==VERSION;if(outdated)toast(OLD)};
 let queue=[], running=false, loading=false;
 function toast(text,ms){$('msg').textContent=text;if(ms)setTimeout(()=>{if($('msg').textContent===text)$('msg').textContent=''},ms)}
@@ -157,11 +166,11 @@ function call(fn,...a){
   if(fn==='getData'||fn==='newMonth'){
     if(queue.length){idle();if(D)$('month').value=D.month;return}
     loading=true;ver++;$('box').close();toast(fn==='newMonth'?'Creating month…':'Loading…');
-    send(fn,a,d=>{loading=false;D=d;toast('');draw();checkVersion(d);const left=load('tpl-pending',[]);if(left.length&&!queue.length){queue=left;toast('Saving your last changes…');pump()}},e=>{loading=false;toast(e.message+' (tap to close)')});
+    send(fn,a,d=>{loading=false;D=d;toast('');draw();checkVersion(d);const left=load('pending',[]);if(left.length&&!queue.length){queue=left;toast('Saving your last changes…');pump()}},e=>{loading=false;toast(e.message+' (tap to close)')});
     return;
   }
   if(outdated){$('box').close();toast(OLD);return}
-  ver++;queue.push({id:Date.now()+'-'+Math.random().toString(36).slice(2),fn,args:a,month:D.month});keep('tpl-pending',queue);
+  ver++;queue.push({id:Date.now()+'-'+Math.random().toString(36).slice(2),fn,args:a,month:D.month});keep('pending',queue);
   const key={deleteEntry:'e'+a[0]?.row,deleteItem:'i'+a[0]?.row,deleteInvestment:'v'+a[0]?.old}[fn];
   const gone=key&&[...document.querySelectorAll('[data-r]')].find(n=>n.dataset.r===key);
   preview(fn,a);$('box').close();
@@ -183,7 +192,7 @@ function pump(){
   const ok=d=>{
     if(!end())return;
     if(!d)return fail('No reply from Google');
-    tries=0;queue.shift();keep('tpl-pending',queue);
+    tries=0;queue.shift();keep('pending',queue);
     if(queue.length)return pump();
     D=d;draw();if(!undo)toast('Saved',1200);else $('msg').innerHTML='Deleted and saved<u>Undo</u>';checkVersion(d);
   };
@@ -199,7 +208,7 @@ function pump(){
 function recover(choice){
   stuck='';tries=0;undo=null;
   if(choice==='retry'){toast('Saving…');return pump()}
-  queue.shift();keep('tpl-pending',queue);toast('Loading…');
+  queue.shift();keep('pending',queue);toast('Loading…');
   send('getData',[D.month],d=>{D=d;draw();toast('');pump()},e=>toast(e.message));
 }
 window.onbeforeunload=()=>queue.length?true:undefined;
@@ -216,6 +225,26 @@ function invest(n){
 function confirmRemove(name,fn,arg){
   $('box').innerHTML=`<b>Remove ${esc(name)}?</b><small>Only from ${label(D.month)}.</small><button class="main full" id="ok">Remove</button><button class="link full" onclick="box.close()">Keep</button>`;
   $('ok').onclick=()=>call(fn,arg);
+}
+// ---- look: background, accent and font
+const BACKGROUNDS=[['#153a37','Forest'],['#10283f','Ocean'],['#2b1c3d','Plum'],['#141416','Midnight'],['#f4efe6','Cream'],['#f2f2f7','White']];
+const ACCENTS=[['#e2b48f','Sand'],['#8fd3b6','Mint'],['#9cc9f5','Sky'],['#f2a7b8','Rose'],['#e8d27a','Gold'],['#c9b6f2','Lilac']];
+const FONTS={classic:['Classic','ui-serif,"New York",Georgia,"Noto Serif",serif'],clean:['Clean','system-ui,-apple-system,Roboto,sans-serif'],rounded:['Rounded','ui-rounded,"SF Pro Rounded",system-ui,sans-serif'],mono:['Mono','ui-monospace,Menlo,"Roboto Mono",monospace']};
+const rgb=c=>[1,3,5].map(k=>parseInt(c.slice(k,k+2),16));
+const mix=(c,to,p)=>'#'+rgb(c).map((v,i)=>Math.round(v+(rgb(to)[i]-v)*p).toString(16).padStart(2,'0')).join('');
+const bright=c=>{const [r,g,b]=rgb(c);return .299*r+.587*g+.114*b};
+function applyTheme(s){
+  const hex=(c,d)=>/^#[0-9a-f]{6}$/i.test(c)?c:d;
+  const bg=hex(s.bg,'#153a37'), light=bright(bg)>140, root=document.documentElement;
+  let accent=hex(s.color,'#e2b48f');
+  if(light&&bright(accent)>110)accent=mix(accent,'#000000',.45); // keep text readable on pale backgrounds
+  const vars={bg,blue:accent,on:bright(accent)>140?'#17302d':'#ffffff',ink:light?'#1c2422':'#f3f1ea',mute:light?'#5d6b68':mix(bg,'#ffffff',.65),
+    card:light?'#ffffffcc':'#ffffff12',fill:light?'#00000010':'#ffffff17',line:light?'#00000018':'#ffffff1c',red:light?'#c0341d':'#ff9c8a',
+    sheet:light?mix(bg,'#ffffff',.6):mix(bg,'#ffffff',.06),bar:(light?mix(bg,'#ffffff',.6):mix(bg,'#ffffff',.05))+'ee',glow:mix(bg,'#ffffff',light?.6:.12),deep:mix(bg,'#000000',light?.03:.15),head:(FONTS[s.font]||FONTS.classic)[1]};
+  Object.entries(vars).forEach(([k,v])=>root.style.setProperty('--'+k,v));
+  root.style.colorScheme=light?'light':'dark';
+  root.dataset.font=s.font||'classic';
+  document.title=s.title||'Family Budget';
 }
 // one choice per visibly different style; the saved one is always kept
 function numberStyles(saved){
@@ -238,16 +267,22 @@ function prefs(){
   <small>Renaming someone doesn’t change their past entries.</small>
   ${group('Currency')}<select id="s_all"></select><input id="s_currency" placeholder="Type your symbol" hidden value="${esc(s.currency)}">
   ${group('Number style')}<select id="s_locale">${numberStyles(s.locale)}</select>
-  ${group('Accent colour')}<div class="colors"><div id="s_colors"></div><input type="color" id="s_custom" value="${esc(s.color)}" aria-label="Your own colour" title="Your own colour"></div><small>The rainbow circle lets you pick any colour.</small>
+  ${group('Accent colour')}<div class="colors"><div id="s_colors"></div><input type="color" class="pick" id="s_custom" value="${esc(s.color)}" aria-label="Your own colour" title="Your own colour"></div>${group('Background')}<div class="colors"><div id="s_bgs"></div><input type="color" class="pick" id="s_bg" value="${esc(s.bg||'#153a37')}" aria-label="Your own background" title="Your own background"></div>
+  ${group('Font')}<div class="icons" id="s_fonts"></div><small>Rainbow circles let you pick any colour. Changes preview straight away.</small>
   <div class="card preview"><small>Preview</small><div class="big" id="s_preview"></div></div>
   <button class="main full" id="ok">Save</button><button class="link full" onclick="box.close()">Cancel</button>`;
   const chip=(text,on,click,label)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=on?'on':'';b.onclick=click;if(label)b.setAttribute('aria-label',label);return b};
   const paint=()=>{
     $('s_people').replaceChildren(...people.map((n,k)=>chip(n+'  ×',false,()=>{people.splice(k,1);paint()},'Remove '+n)));
-    $('s_colors').replaceChildren(...[['#e2b48f','Sand'],['#8fd3b6','Mint'],['#9cc9f5','Sky'],['#f2a7b8','Rose'],['#e8d27a','Gold'],['#c9b6f2','Lilac']].map(([c,n])=>{const b=chip('',c===s.color,()=>{s.color=c;paint()},n);b.classList.add('dot');b.style.background=c;return b}));
+    const dots=(id,list,key,custom)=>{
+      $(id).replaceChildren(...list.map(([c,n])=>{const x=chip('',c===s[key],()=>{s[key]=c;paint()},n);x.classList.add('dot');x.style.background=c;return x}));
+      $(custom).classList.toggle('on',!list.some(x=>x[0]===s[key]));
+    };
+    dots('s_colors',ACCENTS,'color','s_custom');dots('s_bgs',BACKGROUNDS,'bg','s_bg');
+    $('s_fonts').replaceChildren(...Object.entries(FONTS).map(([k,[n,f]])=>{const x=chip(n,k===(s.font||'classic'),()=>{s.font=k;paint()});x.style.fontFamily=f;return x}));
+    applyTheme(s);
     $('s_preview').textContent=$('s_currency').value+' '+(1234567).toLocaleString($('s_locale').value);
-    $('s_preview').style.color=s.color;
-    $('s_custom').className=['#e2b48f','#8fd3b6','#9cc9f5','#f2a7b8','#e8d27a','#c9b6f2'].includes(s.color)?'':'on';
+    $('s_preview').style.color='var(--blue)';
   };
   const add=()=>{const n=$('s_new').value.replace(/,/g,'').trim();if(n&&!people.includes(n))people.push(n);$('s_new').value='';paint()};
   try{
@@ -265,13 +300,17 @@ function prefs(){
     };
   }catch(e){$('s_all').remove();$('s_currency').hidden=false}
   $('s_custom').oninput=()=>{s.color=$('s_custom').value;paint()};
+  $('s_bg').oninput=()=>{s.bg=$('s_bg').value;paint()};
+  $('box').addEventListener('close',()=>applyTheme(cfg()),{once:true}); // Cancel puts the old look back
   $('s_add').onclick=add;$('s_new').onkeydown=e=>{if(e.key==='Enter')add()};
   $('s_currency').oninput=$('s_locale').onchange=paint;
   $('ok').onclick=()=>{
     add();
-    const n={title:$('s_title').value.trim(),members:people.join(', '),currency:$('s_currency').value.trim(),locale:$('s_locale').value,color:s.color};
+    const n={title:$('s_title').value.trim(),members:people.join(', '),currency:$('s_currency').value.trim(),locale:$('s_locale').value,color:s.color,bg:s.bg||'#153a37',font:s.font||'classic'};
+    const before=D.settings;D.settings={...before,...n,title:n.title||before.title,currency:n.currency||before.currency,members:n.members||before.members};
     loading=true;ver++;$('box').close();toast('Saving…');
-    send('saveSettings',[n,D.month],d=>{loading=false;D=d;draw();toast('Saved',1200)},e=>{loading=false;toast(e.message+' (tap to close)')});
+    send('saveSettings',[n,D.month],d=>{loading=false;D=d;draw();toast('Saved',1200)},e=>{loading=false;D.settings=before;draw();toast(e.message+' (tap to close)')});
+    draw();
   };
   paint();$('box').showModal();
 }
@@ -293,9 +332,7 @@ function group(){
 }
 function draw(){
   if(!D)return;
-  document.title=cfg().title;document.documentElement.style.setProperty('--blue',cfg().color);
-  const [r,g,b]=[1,3,5].map(k=>parseInt(cfg().color.slice(k,k+2),16));
-  document.documentElement.style.setProperty('--on',.299*r+.587*g+.114*b>140?'#17302d':'#ffffff');
+  applyTheme(cfg());
   $('hide').innerHTML=`<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z${hidden?'M4 20L20 4':''}"/></svg>`;
   $('hide').setAttribute('aria-label',hidden?'Show amounts':'Hide amounts');
   $('month').innerHTML=D.months.slice().reverse().map(m=>`<option value="${m}">${new Date(m+'-01T12:00').toLocaleString('en',{month:'long',year:'numeric'})}</option>`).join('');
@@ -324,7 +361,6 @@ function draw(){
   group();
   enhance();
   fitScreen();
-  $('view').insertAdjacentHTML('beforeend',`<small class="wide" style="text-align:center;margin-top:16px">Update 15 · frame ${innerWidth} · screen ${screen.width}</small>`);
 }
 function next(){if(idle()&&!$('box').open){$('box').innerHTML=`<b>Start a new month?</b><small>Copies the latest month. Then tap any amount to change it.</small><button class="main full" onclick="call('newMonth')">Create</button><button class="link full" onclick="box.close()">Cancel</button>`;$('box').showModal()}}
 const cfg=()=>D?.settings||{currency:'',locale:undefined,members:''};
@@ -481,7 +517,7 @@ function sync(){
     D=d;draw();
   }).withFailureHandler(()=>{syncing=false}).getData(D.month);
 }
-setInterval(sync,10000);
+setInterval(sync,15000);
 document.addEventListener('visibilitychange',sync);
 call('getData');
 </script></body></html>

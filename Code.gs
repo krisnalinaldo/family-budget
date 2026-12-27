@@ -1,4 +1,4 @@
-const VERSION = 13; // must match Index.html
+const VERSION = 15; // must match Index.html
 // Only needed if this script was NOT opened from inside your Google Sheet.
 const SHEET_ID = 'PASTE_YOUR_ID_HERE';
 let BOOK, ZONE, CACHE = null;
@@ -188,7 +188,7 @@ function saveOptions(name, m) {
   sh.getRange(hit ? hit.row : sh.getLastRow() + 1, 1, 1, 2).setValues([[name, m.icon]]);
 }
 
-const DEFAULTS = {title: 'Family Budget', members: 'Person 1, Person 2', currency: '$', locale: 'en-US', color: '#e2b48f'};
+const DEFAULTS = {title: 'Family Budget', members: 'Person 1, Person 2', currency: '$', locale: 'en-US', color: '#e2b48f', bg: '#153a37', font: 'classic'};
 function settings() {
   const s = {...DEFAULTS};
   const sh = sheet('Settings');
