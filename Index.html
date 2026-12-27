@@ -92,11 +92,16 @@ dialog select[hidden]{display:none}
 html,body{overflow-x:hidden;overflow-x:clip;overscroll-behavior-x:none}
 body{width:100%;touch-action:pan-y pinch-zoom}
 #view,section,.card,.item,.item>span{min-width:0;max-width:100%}
-.item>span{overflow-wrap:anywhere}.item>b{flex:none;max-width:60%;overflow-wrap:anywhere;text-align:right}
+.item>span{overflow-wrap:anywhere}.item>span+b{flex:none;max-width:60%;overflow-wrap:anywhere;text-align:right}
 .item[data-n] b{max-width:100%;text-align:left}
 header{flex-wrap:wrap}.big{overflow-wrap:anywhere}
 @media(max-width:380px){h1{font-size:28px}.big{font-size:32px}.ring{width:52px;height:52px;margin-top:-26px}}
-dialog{overflow-x:hidden}dialog input,dialog select{min-width:0;max-width:100%}
+dialog{overflow-x:hidden}
+/* iPhone can make Google's frame wider than the screen: size to the real screen instead */
+html.narrow body{width:var(--w);max-width:var(--w);margin:0}
+html.narrow nav{right:auto;width:calc(var(--w) - 20px)}
+html.narrow dialog{width:var(--w);max-width:var(--w);margin-left:0}
+html.narrow #msg{left:calc(var(--w) / 2);max-width:calc(var(--w) - 24px)}dialog input,dialog select{min-width:0;max-width:100%}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
 <header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M18.54 10.13L21.09 10.56L21.09 13.44L18.54 13.87L17.95 15.3L19.44 17.41L17.41 19.44L15.3 17.95L13.87 18.54L13.44 21.09L10.56 21.09L10.13 18.54L8.7 17.95L6.59 19.44L4.56 17.41L6.05 15.3L5.46 13.87L2.91 13.44L2.91 10.56L5.46 10.13L6.05 8.7L4.56 6.59L6.59 4.56L8.7 6.05L10.13 5.46L10.56 2.91L13.44 2.91L13.87 5.46L15.3 6.05L17.41 4.56L19.44 6.59L17.95 8.7z"/></svg></button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
@@ -318,6 +323,8 @@ function draw(){
   }
   group();
   enhance();
+  fitScreen();
+  $('view').insertAdjacentHTML('beforeend',`<small class="wide" style="text-align:center;margin-top:16px">Update 15 · frame ${innerWidth} · screen ${screen.width}</small>`);
 }
 function next(){if(idle()&&!$('box').open){$('box').innerHTML=`<b>Start a new month?</b><small>Copies the latest month. Then tap any amount to change it.</small><button class="main full" onclick="call('newMonth')">Create</button><button class="link full" onclick="box.close()">Cancel</button>`;$('box').showModal()}}
 const cfg=()=>D?.settings||{currency:'',locale:undefined,members:''};
@@ -458,6 +465,12 @@ function segment(id){
   box.addEventListener('touchmove',e=>{if(y===null)return;moved=Math.max(0,e.touches[0].clientY-y);if(moved){e.preventDefault();box.style.transform=`translateY(${moved}px)`}},{passive:false});
   box.addEventListener('touchend',()=>{if(moved>90)box.close();else box.style.transform='';y=null;moved=0});
 })();
+function fitScreen(){
+  const phone=screen.width<600&&innerWidth<screen.height*.8; // upright phone
+  document.documentElement.classList.toggle('narrow',phone);
+  document.documentElement.style.setProperty('--w',Math.min(innerWidth,screen.width)+'px');
+}
+addEventListener('resize',fitScreen);fitScreen();
 // Live sync: check the sheet for changes while the app is on screen
 function sync(){
   if(!window.google||!D||queue.length||loading||syncing||document.hidden||$('box').open||document.activeElement?.id==='search')return;
