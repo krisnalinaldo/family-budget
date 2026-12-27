@@ -84,6 +84,8 @@ dialog{max-height:92vh}
 #s_custom::-webkit-color-swatch-wrapper{padding:0}#s_custom::-webkit-color-swatch{opacity:0;border:0}#s_custom::-moz-color-swatch{opacity:0}
 #s_custom.on{background:none;border:2px solid var(--ink);padding:3px}#s_custom.on::-webkit-color-swatch{opacity:1;border-radius:50%}#s_custom.on::-moz-color-swatch{opacity:1;border:0;border-radius:50%}
 .group+input,.group+select{margin-top:4px}
+dialog select{-webkit-appearance:none;appearance:none;padding:13px 44px 13px 14px;text-overflow:ellipsis;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a9c2bc' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 16px center/12px 8px}
+dialog select[hidden]{display:none}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
 <header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.6 1.6.9 2.5-.9 1.7 3-2 1.7v1.9l2 1.7-1.7 3-2.5-.9-1.6.9-.5 2.6h-3.4l-.5-2.6-1.6-.9-2.5.9-1.7-3 2-1.7v-1.9l-2-1.7 1.7-3 2.5.9 1.6-.9z"/></svg></button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
@@ -199,6 +201,17 @@ function confirmRemove(name,fn,arg){
   $('box').innerHTML=`<b>Remove ${esc(name)}?</b><small>Only from ${label(D.month)}.</small><button class="main full" id="ok">Remove</button><button class="link full" onclick="box.close()">Keep</button>`;
   $('ok').onclick=()=>call(fn,arg);
 }
+// one choice per visibly different style; the saved one is always kept
+function numberStyles(saved){
+  const seen=new Map();
+  [['en-US','comma'],['id-ID','dot'],['fr-FR','space'],['de-CH','apostrophe'],['en-IN','Indian grouping']].forEach(([l,name])=>{
+    const sample=(1234567).toLocaleString(l);
+    if(!seen.has(sample)||l===saved)seen.set(sample,[l,name]);
+  });
+  const extra=(1234567).toLocaleString(saved);
+  if(!seen.has(extra))seen.set(extra,[saved,saved]);
+  return [...seen].map(([sample,[l,name]])=>`<option value="${esc(l)}" ${sample===extra?'selected':''}>${sample} · ${esc(name)}</option>`).join('');
+}
 function prefs(){
   if(!D||!idle())return;
   const s={...cfg()}; let people=members();
@@ -208,7 +221,7 @@ function prefs(){
   ${group('People')}<div class="icons" id="s_people"></div><div class="addrow"><input id="s_new" placeholder="Add a name"><button type="button" id="s_add">Add</button></div>
   <small>Renaming someone doesn’t change their past entries.</small>
   ${group('Currency')}<select id="s_all"></select><input id="s_currency" placeholder="Type your symbol" hidden value="${esc(s.currency)}">
-  ${group('Number style')}<select id="s_locale">${[...new Set(['en-US','id-ID','de-DE','en-IN',s.locale])].map(l=>`<option value="${esc(l)}" ${l===s.locale?'selected':''}>${(1234567).toLocaleString(l)}</option>`).join('')}</select>
+  ${group('Number style')}<select id="s_locale">${numberStyles(s.locale)}</select>
   ${group('Accent colour')}<div class="colors"><div id="s_colors"></div><input type="color" id="s_custom" value="${esc(s.color)}" aria-label="Your own colour" title="Your own colour"></div><small>The rainbow circle lets you pick any colour.</small>
   <div class="card preview"><small>Preview</small><div class="big" id="s_preview"></div></div>
   <button class="main full" id="ok">Save</button><button class="link full" onclick="box.close()">Cancel</button>`;
