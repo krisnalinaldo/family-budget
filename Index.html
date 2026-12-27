@@ -77,9 +77,12 @@ dialog{max-height:92vh}
 .addrow{display:flex;gap:8px;margin-top:8px}.addrow input{margin:0}.addrow button{flex:none}
 .icons .dot{width:38px;height:38px;border-radius:50%;padding:0}.icons .dot.on{background-clip:content-box;padding:4px;border:2px solid var(--ink)}
 .preview{margin:18px 0 6px;padding:12px 16px}
+#set svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;vertical-align:middle}
+.main,#add,.icons .on{color:var(--on,#17302d)}
+label.custom{display:flex;align-items:center;gap:12px;margin-top:10px}label.custom input{width:44px;height:38px;margin:0;padding:3px}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
-<header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()">Settings</button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
+<header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
 <select id="month" onchange="call('getData',this.value)"></select>
 <main id="view"><div class="sk"></div><div class="sk"></div><div class="sk"></div></main>
 <nav><button id="home" onclick="go('home')"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>Summary</button><button id="plan" onclick="go('plan')"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Budget</button><button id="invest" onclick="go('invest')"><svg viewBox="0 0 24 24"><path d="M4 20V12M10 20V5M16 20v-6M22 20H2"/></svg>Investments</button></nav>
@@ -200,9 +203,9 @@ function prefs(){
   ${group('App name')}<input id="s_title" value="${esc(s.title)}">
   ${group('People')}<div class="icons" id="s_people"></div><div class="addrow"><input id="s_new" placeholder="Add a name"><button type="button" id="s_add">Add</button></div>
   <small>Renaming someone doesn’t change their past entries.</small>
-  ${group('Currency')}<div class="icons" id="s_money"></div><input id="s_currency" placeholder="Or type your own symbol" value="${esc(s.currency)}">
+  ${group('Currency')}<div class="icons" id="s_money"></div><select id="s_all"></select><input id="s_currency" placeholder="Or type your own symbol" value="${esc(s.currency)}">
   ${group('Number style')}<select id="s_locale">${[...new Set(['en-US','id-ID','de-DE','en-IN',s.locale])].map(l=>`<option value="${esc(l)}" ${l===s.locale?'selected':''}>${(1234567).toLocaleString(l)}</option>`).join('')}</select>
-  ${group('Accent colour')}<div class="icons" id="s_colors"></div>
+  ${group('Accent colour')}<div class="icons" id="s_colors"></div><label class="custom"><input type="color" id="s_custom" value="${esc(s.color)}">Choose your own colour</label>
   <div class="card preview"><small>Preview</small><div class="big" id="s_preview"></div></div>
   <button class="main full" id="ok">Save</button><button class="link full" onclick="box.close()">Cancel</button>`;
   const chip=(text,on,click,label)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.className=on?'on':'';b.onclick=click;if(label)b.setAttribute('aria-label',label);return b};
@@ -214,6 +217,13 @@ function prefs(){
     $('s_preview').style.color=s.color;
   };
   const add=()=>{const n=$('s_new').value.replace(/,/g,'').trim();if(n&&!people.includes(n))people.push(n);$('s_new').value='';paint()};
+  try{
+    const names=new Intl.DisplayNames(['en'],{type:'currency'});
+    const symbol=c=>new Intl.NumberFormat('en',{style:'currency',currency:c,currencyDisplay:'narrowSymbol'}).formatToParts(0).find(x=>x.type==='currency').value;
+    $('s_all').append(new Option('All currencies…',''),...Intl.supportedValuesOf('currency').map(c=>new Option(`${c} · ${names.of(c)}`,symbol(c))));
+    $('s_all').onchange=()=>{if($('s_all').value){$('s_currency').value=$('s_all').value;paint()}};
+  }catch(e){$('s_all').remove()}
+  $('s_custom').oninput=()=>{s.color=$('s_custom').value;paint()};
   $('s_add').onclick=add;$('s_new').onkeydown=e=>{if(e.key==='Enter')add()};
   $('s_currency').oninput=$('s_locale').onchange=paint;
   $('ok').onclick=()=>{
@@ -243,6 +253,8 @@ function group(){
 function draw(){
   if(!D)return;
   document.title=cfg().title;document.documentElement.style.setProperty('--blue',cfg().color);
+  const [r,g,b]=[1,3,5].map(k=>parseInt(cfg().color.slice(k,k+2),16));
+  document.documentElement.style.setProperty('--on',.299*r+.587*g+.114*b>140?'#17302d':'#ffffff');
   $('hide').innerHTML=`<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z${hidden?'M4 20L20 4':''}"/></svg>`;
   $('hide').setAttribute('aria-label',hidden?'Show amounts':'Hide amounts');
   $('month').innerHTML=D.months.slice().reverse().map(m=>`<option value="${m}">${new Date(m+'-01T12:00').toLocaleString('en',{month:'long',year:'numeric'})}</option>`).join('');
