@@ -1,4 +1,4 @@
-const VERSION = 17; // must match Index.html
+const VERSION = 18; // must match Index.html
 // Only needed if this script was NOT opened from inside your Google Sheet.
 const SHEET_ID = 'PASTE_YOUR_ID_HERE';
 let BOOK, ZONE, CACHE = null;
@@ -25,7 +25,7 @@ function getData(month) {
 }
 function build(month) {
   const all = months(), now = fmt(new Date(), 'yyyy-MM');
-  month = month || (all.includes(now) || !all.length ? now : all[all.length - 1]);
+  month = month || all[all.length - 1] || now;
   const iv = investments(), ms = [...new Set(iv.map(x => x.m))].filter(m => m <= month).sort();
   const total = m => iv.filter(x => x.m === m).reduce((a, x) => a + x.amount, 0);
   const from = ms[ms.length - 1];
