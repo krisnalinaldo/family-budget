@@ -111,6 +111,8 @@ dialog{background:var(--sheet);padding-bottom:calc(28px + env(safe-area-inset-bo
 #msg{background:var(--sheet);color:var(--ink);top:calc(10px + env(safe-area-inset-top,0px))}
 .seg .on{background:var(--card);box-shadow:0 1px 4px #0003}
 button,.item,nav{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.card>.radar{margin:4px auto}input[hidden]{display:none}
+#terms small{margin-top:10px}#terms[hidden],#fundq[hidden]{display:none}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
 <header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M18.54 10.13L21.09 10.56L21.09 13.44L18.54 13.87L17.95 15.3L19.44 17.41L17.41 19.44L15.3 17.95L13.87 18.54L13.44 21.09L10.56 21.09L10.13 18.54L8.7 17.95L6.59 19.44L4.56 17.41L6.05 15.3L5.46 13.87L2.91 13.44L2.91 10.56L5.46 10.13L6.05 8.7L4.56 6.59L6.59 4.56L8.7 6.05L10.13 5.46L10.56 2.91L13.44 2.91L13.87 5.46L15.3 6.05L17.41 4.56L19.44 6.59L17.95 8.7z"/></svg></button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):entry())">+</button></div></header>
@@ -138,7 +140,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
 let D, tab='home', ver=0, syncing=false;
 // Changes show on screen at once, then are saved to the sheet one by one
-const VERSION=15;
+const VERSION=17;
 const checkVersion=d=>{outdated=!!d&&d.version!==VERSION;if(outdated)toast(OLD)};
 let queue=[], running=false, loading=false;
 function toast(text,ms){$('msg').textContent=text;if(ms)setTimeout(()=>{if($('msg').textContent===text)$('msg').textContent=''},ms)}
@@ -157,7 +159,7 @@ function preview(fn,[x,y]){
   if(fn==='saveItem'){if(x.meta)(D.meta=D.meta||{})[x.name.trim()]=x.meta;if(x.row){const n=asItem(x);D.items[at]={...n,row:x.row,usual:n.planned?0:D.items[at].usual}}else D.items.push(asItem(x))}
   if(fn==='setSkip'){const i=D.items[at];D.items[at]={...i,planned:x.skip?0:i.usual,usual:x.skip?i.planned:0}}
   if(fn==='deleteItem')D.items.splice(at,1);
-  if(fn==='saveInvestment'){const n={name:x.name.trim(),amount:+x.amount||0},k=D.inv.findIndex(v=>v.name===x.old);k<0?D.inv.push(n):D.inv[k]=n;D.invFrom=D.month}
+  if(fn==='saveInvestment'){const n={name:x.name.trim(),amount:+x.amount||0,type:x.type,symbol:x.symbol,units:x.units},k=D.inv.findIndex(v=>v.name===x.old);k<0?D.inv.push(n):D.inv[k]=n;D.invFrom=D.month}
   if(fn==='deleteInvestment'&&D.inv.length>1){D.inv=D.inv.filter(v=>v.name!==x.old);D.invFrom=D.month}
 }
 function call(fn,...a){
@@ -194,7 +196,7 @@ function pump(){
     if(!d)return fail('No reply from Google');
     tries=0;queue.shift();keep('pending',queue);
     if(queue.length)return pump();
-    D=d;draw();if(!undo)toast('Saved',1200);else $('msg').innerHTML='Deleted and saved<u>Undo</u>';checkVersion(d);
+    D=d;draw();setTimeout(refresh,300);if(!undo)toast('Saved',1200);else $('msg').innerHTML='Deleted and saved<u>Undo</u>';checkVersion(d);
   };
   const no=e=>{if(end())fail(e.message||String(e))};
   const fail=why=>{
@@ -213,15 +215,71 @@ function recover(choice){
 }
 window.onbeforeunload=()=>queue.length?true:undefined;
 const label=m=>new Date(m+'-01T12:00').toLocaleString('en',{month:'long',year:'numeric'});
+const TYPES=[['','Manual value (savings or anything else)'],['fund','Mutual fund (reksa dana)'],['deposit','Deposit'],['bond','Bond'],['stock','Stock or ETF'],['gold','Gold, in grams'],['crypto','Crypto'],['currency','Foreign currency']];
+const isRate=k=>k==='deposit'||k==='bond';
+function describe(x){
+  if(!x.type)return '';
+  if(isRate(x.type))return ` · ${esc((x.symbol||'').split('|')[0])}% a year · interest ${rp(Math.max(0,x.amount-x.units))}`;
+  return ` · ${x.units} ${x.type==='gold'?'g gold':x.type==='fund'?'units':esc(x.symbol)}`;
+}
+const HINTS={fund:['','Units you own'],deposit:['',''],bond:['',''],stock:['Ticker, e.g. IDX:BBCA or NASDAQ:AAPL','Number of shares (1 lot = 100)'],gold:['','Grams'],crypto:['Code, e.g. BTC or ETH','Amount of coins'],currency:['Code, e.g. USD or SGD','Amount held']};
+let priceInfo=null;
+function priceNote(){
+  if(!D.inv.some(x=>x.type))return 'Set an account’s type to update its value automatically.';
+  if(!priceInfo||priceInfo.month!==D.month)return 'Automatic prices update for the current month.';
+  return `Prices checked ${priceInfo.time}. They can be delayed.${priceInfo.navDate?' Fund prices as of '+priceInfo.navDate+'.':''}${priceInfo.failed.length?' No price for: '+esc(priceInfo.failed.join(', ')):''}`;
+}
+let pricing=false;
+function refresh(){
+  if(!window.google||!D||tab!=='invest'||pricing||queue.length||loading||outdated||document.hidden||$('box').open||!D.inv.some(x=>x.type))return;
+  pricing=true;const v=ver, month=D.month;
+  send('refreshPrices',[month],d=>{
+    pricing=false;
+    if(v!==ver||queue.length||$('box').open||D.month!==month)return;
+    priceInfo={month,time:d.checked,failed:d.failed,navDate:d.navDate};D=d;draw();
+  },e=>{pricing=false;toast('Prices not updated: '+e.message,4000)});
+}
+setInterval(refresh,300000);
 function invest(n){
   if(!D||(n>=0&&!idle()))return;
   const x=D.inv[n]||{name:'',amount:0};
-  $('box').innerHTML=`<b>${n<0?'New account':'Update balance'}</b><small>${label(D.month)}</small><input id="name" placeholder="Account, e.g. Savings account" value="${esc(x.name)}"><input id="amount" inputmode="numeric" placeholder="Current balance" value="${Math.round(x.amount)||''}" oninput="money(this)"><button class="main full" id="ok">Save</button>${n<0?'':'<button class="link full over" id="rm">Remove account</button>'}<button class="link full" onclick="box.close()">Cancel</button>`;
+  const term=isRate(x.type)?(x.symbol||'').split('|'):[];
+  $('box').innerHTML=`<b tabindex="-1" autofocus style="outline:none">${n<0?'New account':'Update account'}</b><small>${label(D.month)}</small><input id="name" placeholder="Account name, e.g. Antam gold" value="${esc(x.name)}"><select id="kind">${TYPES.map(([v,t])=>`<option value="${v}" ${v===(x.type||'')?'selected':''}>${t}</option>`).join('')}</select><input id="fundq" type="search" placeholder="Search your fund, e.g. Sucorinvest money"><select id="fundpick"></select><input id="symbol" value="${esc(x.symbol||'')}" autocapitalize="characters"><input id="units" inputmode="decimal" value="${x.units||''}"><input id="amount" inputmode="numeric" placeholder="Current value" value="${Math.round(isRate(x.type)?x.units:x.amount)||''}" oninput="money(this)"><div id="terms"><small>Interest per year (%)</small><input id="rate" inputmode="decimal" value="${esc(term[0]||'')}"><small>Tax on interest (%)</small><input id="tax" inputmode="decimal" value="${esc(term[1]||'')}"><small>Counting from</small><input id="start" type="date" value="${esc(term[2]||'')}"></div><small id="hint"></small><button class="main full" id="ok">Save</button>${n<0?'':'<button class="link full over" id="rm">Remove account</button>'}<button class="link full" onclick="box.close()">Cancel</button>`;
   money($('amount'));
+  const show=()=>{
+    const k=$('kind').value;
+    const rate=isRate(k), fund=k==='fund';
+    $('symbol').hidden=!k||k==='gold'||fund||rate;$('units').hidden=!k||rate;$('amount').hidden=!!k&&!rate;
+    $('fundq').hidden=$('fundpick').hidden=!fund;$('terms').hidden=!rate;
+    $('amount').placeholder=rate?'Amount invested':'Current value';
+    if(rate&&!$('tax').value)$('tax').value=k==='bond'?10:20;
+    if(rate&&!$('start').value)$('start').value=new Date().toISOString().slice(0,10);
+    if(k){$('symbol').placeholder=HINTS[k][0];$('units').placeholder=HINTS[k][1]}
+    $('hint').textContent=rate?'An estimate. Check the tax rate with your bank. If interest is paid out to you, set the date to the last payment.':fund?(x.symbol&&x.type==='fund'?'Fund code '+x.symbol+'. Search only to change it.':'Prices come from a community source and may lag.'):k==='gold'?'Uses the world gold price. Antam or Pegadaian prices will differ.':k?'The value is worked out from the latest price.':'';
+  };
+  $('kind').onchange=show;show();
+  let wait;
+  $('fundq').oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>{
+    const q=$('fundq')?.value.trim();if(!q||q.length<3||!window.google)return;
+    $('fundpick').replaceChildren(new Option('Searching…',''));
+    send('searchFunds',[q],list=>{
+      if(!$('fundpick')||$('fundq').value.trim()!==q)return;
+      $('fundpick').replaceChildren(new Option(list.length?'Choose your fund':'No fund found',''),...list.map(f=>new Option(`${f.name} · ${f.nav} (${f.date})`,f.code)));
+      $('fundpick').onchange=()=>{const f=list.find(f=>f.code===$('fundpick').value);if(!f)return;$('symbol').value=f.code;if(!$('name').value)$('name').value=f.name;$('hint').textContent='Selected: '+f.name};
+    },e=>{$('hint').textContent='Search failed: '+e.message});
+  },500)};
   if(n>=0)$('rm').onclick=()=>confirmRemove(x.name,'deleteInvestment',{old:x.name,month:D.month});
-  $('ok').onclick=()=>{if($('name').value.trim())call('saveInvestment',{month:D.month,old:x.name,name:$('name').value,amount:val('amount')})};
+  $('ok').onclick=()=>{
+    const type=$('kind').value, rate=isRate(type), num=i=>parseFloat($(i).value.replace(',','.'));
+    const units=rate?+val('amount'):num('units')||0;
+    const symbol=type==='gold'?'':rate?[num('rate'),num('tax')||0,$('start').value].join('|'):$('symbol').value.trim().toUpperCase();
+    if(rate&&(!(num('rate')>0)||!$('start').value))return toast('Fill in the interest rate and start date',2500);
+    if(!$('name').value.trim()||(type&&(!units||(type!=='gold'&&!symbol))))return toast('Fill in the name, code and quantity',2500);
+    call('saveInvestment',{month:D.month,old:x.name,name:$('name').value,amount:rate?units:type?Math.round(x.amount||0):val('amount'),type,symbol,units});
+  };
   $('box').showModal();
 }
+
 function confirmRemove(name,fn,arg){
   $('box').innerHTML=`<b>Remove ${esc(name)}?</b><small>Only from ${label(D.month)}.</small><button class="main full" id="ok">Remove</button><button class="link full" onclick="box.close()">Keep</button>`;
   $('ok').onclick=()=>call(fn,arg);
@@ -314,7 +372,7 @@ function prefs(){
   };
   paint();$('box').showModal();
 }
-function go(t){tab=t;draw();const v=$('view');v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter')}
+function go(t){tab=t;draw();const v=$('view');v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter');refresh()}
 function transfer(){
   if(members().length<2)return '';
   const net=members().map(n=>[n,D.items.reduce((s,i)=>s+(i.pic===n?(i.type==='Income'?i.planned:-i.planned):0),0)]);
@@ -352,7 +410,7 @@ function draw(){
     const total=sum(D.inv,'amount'), h=D.history, prev=h.length>1?h[h.length-2][1]:null, max=Math.max(1,...h.map(x=>x[1]));
     const bar=v=>`<div class="bar"><i style="width:${v}%"></i></div>`;
     $('view').innerHTML=`<div class="card hero"><small>Total invested</small><div class="big" data-v="${total}">${rp(total)}</div>${prev===null?'':`<small class="${total<prev?'over':''}">${total<prev?'−':'+'}${rp(Math.abs(total-prev))} from previous record</small>`}${D.invFrom&&D.invFrom!==D.month?`<small>Last updated ${label(D.invFrom)}</small>`:''}</div>
-    <h2>Where it is</h2><div class="card">${D.inv.map((x,i)=>{const p=total?x.amount/total*100:0;return `<div class="item" style="display:block" data-r="v${esc(x.name)}" data-k="${esc(x.name)}" onclick="invest(${i})"><div class="item" style="padding:0"><span>${esc(x.name)}<small>${p.toFixed(0)}% of total</small></span><b>${rp(x.amount)}</b></div>${bar(p)}</div>`}).join('')||'<div class="item">No accounts yet. Tap + to add one.</div>'}</div>
+    ${D.inv.filter(x=>x.amount>0).length>2?`<div class="card">${webChart([...D.inv].filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount).map(x=>[x.name,x.amount]),total,Math.max(...D.inv.map(x=>x.amount))).radar}</div>`:''}<small style="margin:14px 4px 0">${priceNote()}</small><h2>Where it is</h2><div class="card">${D.inv.map((x,i)=>{const p=total?x.amount/total*100:0;return `<div class="item" style="display:block" data-r="v${esc(x.name)}" data-k="${esc(x.name)}" onclick="invest(${i})"><div class="item" style="padding:0"><span>${esc(x.name)}<small>${p.toFixed(0)}% of total${describe(x)}</small></span><b>${rp(x.amount)}</b></div>${bar(p)}</div>`}).join('')||'<div class="item">No accounts yet. Tap + to add one.</div>'}</div>
     <h2>History</h2><div class="card">${h.slice().reverse().map(x=>`<div class="item" style="display:block"><div class="item" style="padding:0"><small>${label(x[0])}</small><small>${rp(x[1])}</small></div>${bar(x[1]/max*100)}</div>`).join('')}</div>`;
   }else{
     const list=(title,a)=>`<h2>${title} · ${rp(sum(a,'planned'))}</h2><div class="card">${a.map(i=>`<div class="item" data-cat="${esc(i.name)}" data-r="i${i.row}" data-k="${esc(i.name)}" onclick="item(${i.row})"><span>${esc(i.name)}<small>${esc(i.pic)}${i.usual?' · Skipped, usually '+rp(i.usual):''}</small></span><b>${i.planned?rp(i.planned):'<small>Rp 0</small>'}</b></div>`).join('')}<button class="link full" onclick="item(0,'${a===inc?'Income':'Expense'}')">Add item</button></div>`;
@@ -433,10 +491,7 @@ function trend(hero){
   hero.insertAdjacentHTML('beforeend',`<svg class="spark" viewBox="0 0 300 56" preserveAspectRatio="none" aria-label="Spending so far this month"><defs><linearGradient id="fade" x2="0" y2="1"><stop style="stop-color:var(--blue);stop-opacity:.45"/><stop offset="1" style="stop-color:var(--blue);stop-opacity:0"/></linearGradient></defs><path d="M${pts.join('L')}L300,56L0,56Z"/><polyline points="${pts.join(' ')}"/></svg>`);
 }
 // Spending breakdown: share of this month's spending by category
-function spentView(){
-  const by={};D.tx.forEach(t=>{if(t.type==='Expense')by[t.cat]=(by[t.cat]||0)+t.amount});
-  const list=Object.entries(by).sort((a,b)=>b[1]-a[1]), total=list.reduce((s,x)=>s+x[1],0), top=list[0]?.[1]||1;
-  // the chart has room for eight points; the list below always shows every category
+function webChart(list,total,top){
   const hiddenCount=list.length>8?list.length-7:0;
   const points=hiddenCount?[...list.slice(0,7),[`+${hiddenCount} more`,list.slice(7).reduce((s,x)=>s+x[1],0),true]]:list;
   const n=points.length, pt=(i,r)=>{const a=i/n*2*Math.PI-Math.PI/2;return [180+r*Math.cos(a),180+r*Math.sin(a)]};
@@ -444,6 +499,14 @@ function spentView(){
   const pct=v=>{const p=v/total*100;return p>0&&p<1?'<1%':Math.round(p)+'%'};
   const icon=(name,more)=>more?svg(7):iconFor(name);
   const radar=n<3?'':`<svg class="radar" viewBox="0 0 360 370">${[30,54,78].map(r=>`<polygon class="web" points="${poly(()=>r)}"/>`).join('')}<polygon class="shape" points="${poly(x=>12+66*Math.min(1,x[1]/top))}"/>${points.map(([name,v,more],i)=>{const [x,y]=pt(i,132);return `<g transform="translate(${x},${y})" ${more?'class="more"':''}>${more?'<rect x="-36" y="-40" width="72" height="74" rx="12"/>':''}${icon(name,more).replace('class="ico"','class="ico" x="-14" y="-34" width="28" height="28"')}<text y="11">${pct(v)}</text><text class="name" y="26">${esc(name.length>13?name.slice(0,12)+'…':name)}</text></g>`}).join('')}</svg>`;
+  return {radar,hiddenCount};
+}
+function spentView(){
+  const by={};D.tx.forEach(t=>{if(t.type==='Expense')by[t.cat]=(by[t.cat]||0)+t.amount});
+  const list=Object.entries(by).sort((a,b)=>b[1]-a[1]), total=list.reduce((s,x)=>s+x[1],0), top=list[0]?.[1]||1;
+  // the chart has room for eight points; the list below always shows every category
+  const {radar,hiddenCount}=webChart(list,total,top);
+  const pct=v=>{const p=v/total*100;return p>0&&p<1?'<1%':Math.round(p)+'%'};
   const rows=list.map(([name,v],i)=>`<div class="item spent ${hiddenCount&&i>=7?'rest':''}" style="display:block"><div class="item" style="padding:0;border:0"><span>${iconFor(name)}${esc(name)}<small>${pct(v)} of spending</small></span><b>${rp(v)}</b></div><div class="bar"><i style="width:${v/top*100}%"></i></div></div>`).join('');
   $('box').innerHTML=`<small tabindex="-1" autofocus style="outline:none">Total spent in ${label(D.month)}</small><div class="big">${rp(total)}</div>${radar}${hiddenCount?`<small>Tap “+${hiddenCount} more” to jump to them.</small>`:''}${rows||'<div class="item"><small>No spending recorded this month yet.</small></div>'}<button class="main full" onclick="box.close()">Done</button>`;
   const more=$('box').querySelector('g.more');

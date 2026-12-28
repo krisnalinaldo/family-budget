@@ -1,4 +1,4 @@
-const VERSION = 15; // must match Index.html
+const VERSION = 17; // must match Index.html
 // Only needed if this script was NOT opened from inside your Google Sheet.
 const SHEET_ID = 'PASTE_YOUR_ID_HERE';
 let BOOK, ZONE, CACHE = null;
@@ -106,24 +106,28 @@ function newMonth() {
     return getData(next);
   });
 }
-const investments = () => rows('Investments').map(r => ({row: r.row, m: ym(r.v[0]), name: String(r.v[1]), amount: +r.v[2] || 0}));
-function addRow(month, name, amount) {
+const investments = () => rows('Investments').map(r => ({row: r.row, m: ym(r.v[0]), name: String(r.v[1]), amount: +r.v[2] || 0,
+  type: String(r.v[3] || ''), symbol: String(r.v[4] || ''), units: +r.v[5] || 0}));
+function addRow(month, x) {
   const sh = sheet('Investments'), row = sh.getLastRow() + 1;
   sh.getRange(row, 1).setNumberFormat('@');
-  sh.getRange(row, 1, 1, 3).setValues([[month, name, amount]]);
+  sh.getRange(row, 1, 1, 6).setValues([[month, x.name, x.amount, x.type || '', x.symbol || '', x.units || '']]);
+}
+// copies the latest earlier balances into this month, once
+function carry(month) {
+  const iv = investments();
+  if (iv.some(x => x.m === month)) return;
+  const from = iv.map(x => x.m).filter(m => m < month).sort().pop();
+  iv.filter(x => x.m === from).forEach(x => addRow(month, x));
+  SpreadsheetApp.flush();
 }
 function saveInvestment(i) {
   return locked(() => {
-    let iv = investments();
-    if (!iv.some(x => x.m === i.month)) {
-      const from = iv.map(x => x.m).filter(m => m < i.month).sort().pop();
-      iv.filter(x => x.m === from).forEach(x => addRow(i.month, x.name, x.amount));
-      SpreadsheetApp.flush();
-      iv = investments();
-    }
-    const hit = iv.find(x => x.m === i.month && x.name === i.old);
-    if (hit) sheet('Investments').getRange(hit.row, 2, 1, 2).setValues([[safe(i.name), Number(i.amount) || 0]]);
-    else addRow(i.month, safe(i.name), Number(i.amount) || 0);
+    carry(i.month);
+    const hit = investments().find(x => x.m === i.month && x.name === i.old);
+    const x = {name: safe(i.name), amount: Number(i.amount) || 0, type: i.type || '', symbol: safe(i.symbol).toUpperCase(), units: Number(i.units) || 0};
+    if (!hit) addRow(i.month, x);
+    else sheet('Investments').getRange(hit.row, 2, 1, 5).setValues([[x.name, x.amount, x.type, x.symbol, x.units || '']]);
     return getData(i.month);
   });
 }
@@ -142,7 +146,7 @@ function deleteInvestment(i) {
     const list = iv.filter(x => x.m === from);
     if (list.length < 2) throw new Error('This is your only account. Set its balance to 0 instead.');
     if (from !== i.month) {
-      list.filter(x => x.name !== i.old).forEach(x => addRow(i.month, x.name, x.amount));
+      list.filter(x => x.name !== i.old).forEach(x => addRow(i.month, x));
     } else {
       const hit = list.find(x => x.name === i.old);
       if (hit) sheet('Investments').deleteRow(hit.row);
@@ -220,4 +224,94 @@ function setup() {
   make('Transactions', ['Date', 'Type', 'Category', 'Amount', 'PIC', 'Note'], []);
   make('Investments', ['Month', 'Account', 'Amount'], [], true);
   make('Settings', ['Setting', 'Value'], Object.entries(DEFAULTS));
+}
+// ---- live prices: stocks, crypto and currencies from Google Finance, gold from gold-api.com
+const CODES = {Rp: 'IDR', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', RM: 'MYR', 'S$': 'SGD', A$: 'AUD'};
+function currencyCode() {
+  const c = typeof settings === 'function' ? settings().currency : 'Rp';
+  return CODES[c] || (/^[A-Z]{3}$/.test(c) ? c : 'IDR');
+}
+// Google Finance only works as a sheet formula, so each price gets one cell in the Prices tab
+function cellPrice(key, formula) {
+  let sh = sheet('Prices');
+  if (!sh) { sh = ss().insertSheet('Prices'); sh.getRange(1, 1, 1, 2).setValues([['Symbol', 'Price']]); }
+  let hit = rows('Prices').find(r => r.v[0] === key);
+  const row = hit ? hit.row : sh.getLastRow() + 1;
+  if (!hit) sh.getRange(row, 1, 1, 2).setValues([[key, formula]]);
+  for (let n = 0; n < 4; n++) {
+    SpreadsheetApp.flush();
+    const v = sh.getRange(row, 2).getValue();
+    if (typeof v === 'number' && v > 0) return v;
+    Utilities.sleep(1000);
+  }
+  return 0;
+}
+function fx(from, to) {
+  return from === to ? 1 : cellPrice(from + to, '=GOOGLEFINANCE("CURRENCY:' + from + to + '")');
+}
+function goldGram(code) {
+  const cache = CacheService.getScriptCache();
+  let usd = +cache.get('XAU');
+  if (!usd) {
+    usd = +JSON.parse(UrlFetchApp.fetch('https://api.gold-api.com/price/XAU').getContentText()).price;
+    if (usd > 0) cache.put('XAU', String(usd), 600);
+  }
+  return usd / 31.1034768 * fx('USD', code);
+}
+// Indonesian mutual funds: daily NAV from the community dataset github.com/risan/reksadana-id
+let FUNDS;
+function funds() {
+  if (!FUNDS) {
+    const csv = Utilities.parseCsv(UrlFetchApp.fetch('https://raw.githubusercontent.com/risan/reksadana-id/main/data/bibit/funds.csv').getContentText());
+    const col = n => csv[0].indexOf(n);
+    FUNDS = csv.slice(1).map(r => ({code: r[col('symbol')], name: r[col('name')], currency: r[col('currency')] || 'IDR',
+      tradeable: r[col('tradeable')] === '1', date: r[col('nav_date')], nav: +r[col('nav')] || 0}));
+  }
+  return FUNDS;
+}
+function searchFunds(text) {
+  const words = String(text).toLowerCase().split(/\s+/).filter(Boolean);
+  return funds().filter(f => words.every(w => f.name.toLowerCase().includes(w)))
+    .sort((a, b) => b.tradeable - a.tradeable || String(b.date).localeCompare(a.date)).slice(0, 15);
+}
+// Deposits and bonds: amount plus simple interest after tax. Stored as "rate|tax|start date"
+function withInterest(x) {
+  const [rate, tax, start] = x.symbol.split('|');
+  const days = Math.max(0, (new Date() - Utilities.parseDate(start, zone(), 'yyyy-MM-dd')) / 864e5);
+  return x.units * (1 + (+rate / 100) * (days / 365) * (1 - (+tax || 0) / 100));
+}
+function unitPrice(x, code) {
+  if (x.type === 'gold') return goldGram(code);
+  const s = x.symbol;
+  if (!/^[A-Z0-9.:_-]{1,20}$/.test(s)) return 0;
+  if (x.type === 'crypto' || x.type === 'currency') return fx(s, code);
+  const q = 'GOOGLEFINANCE("' + s + '"';
+  return cellPrice(s + ' in ' + code, '=' + q + ')*IF(' + q + ',"currency")="' + code + '",1,GOOGLEFINANCE("CURRENCY:"&' + q + ',"currency")&"' + code + '"))');
+}
+// Updates this month's values only, so past months stay as they were
+function refreshPrices(month) {
+  return locked(() => {
+    const now = fmt(new Date(), 'yyyy-MM');
+    month = month || now;
+    const failed = [], dates = [];
+    if (month === now && investments().some(x => x.type)) {
+      carry(month);
+      const code = currencyCode();
+      investments().filter(x => x.m === month && x.type && x.units).forEach(x => {
+        let price = 0;
+        let value = 0;
+        try {
+          if (x.type === 'deposit' || x.type === 'bond') value = withInterest(x);
+          else if (x.type === 'fund') {
+            const f = funds().find(f => f.code === x.symbol);
+            if (f) { price = f.nav * fx(f.currency, code); dates.push(f.date); }
+          } else price = unitPrice(x, code);
+          value = value || price * x.units;
+        } catch (e) { console.warn(x.name + ': ' + e); }
+        if (value > 0) sheet('Investments').getRange(x.row, 3).setValue(Math.round(value));
+        else failed.push(x.name);
+      });
+    }
+    return {...getData(month), failed, navDate: dates.sort()[0] || '', checked: fmt(new Date(), 'HH:mm')};
+  });
 }
