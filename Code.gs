@@ -1,4 +1,4 @@
-const VERSION = 18; // must match Index.html
+const VERSION = 21; // must match Index.html
 // Only needed if this script was NOT opened from inside your Google Sheet.
 const SHEET_ID = 'PASTE_YOUR_ID_HERE';
 let BOOK, ZONE, CACHE = null;
@@ -14,7 +14,9 @@ const months = () => [...new Set(rows('Budget').map(r => ym(r.v[0])))].sort();
 
 function doGet() {
   setup(); // creates any missing tabs on first visit
-  return HtmlService.createHtmlOutputFromFile('Index').setTitle(settings().title)
+  const theme = JSON.stringify(settings()).replace(/</g, '\\u003c');
+  const page = HtmlService.createHtmlOutputFromFile('Index').getContent().replace('/*THEME*/null', () => theme);
+  return HtmlService.createHtmlOutput(page).setTitle(settings().title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -107,11 +109,12 @@ function newMonth() {
   });
 }
 const investments = () => rows('Investments').map(r => ({row: r.row, m: ym(r.v[0]), name: String(r.v[1]), amount: +r.v[2] || 0,
-  type: String(r.v[3] || ''), symbol: String(r.v[4] || ''), units: +r.v[5] || 0}));
+  type: String(r.v[3] || ''), symbol: String(r.v[4] || ''), units: +r.v[5] || 0, cost: +r.v[6] || 0}));
 function addRow(month, x) {
   const sh = sheet('Investments'), row = sh.getLastRow() + 1;
   sh.getRange(row, 1).setNumberFormat('@');
-  sh.getRange(row, 1, 1, 6).setValues([[month, x.name, x.amount, x.type || '', x.symbol || '', x.units || '']]);
+  sh.getRange(1, 7).setValue('Amount paid');
+  sh.getRange(row, 1, 1, 7).setValues([[month, x.name, x.amount, x.type || '', x.symbol || '', x.units || '', x.cost || '']]);
 }
 // copies the latest earlier balances into this month, once
 function carry(month) {
@@ -125,9 +128,12 @@ function saveInvestment(i) {
   return locked(() => {
     carry(i.month);
     const hit = investments().find(x => x.m === i.month && x.name === i.old);
-    const x = {name: safe(i.name), amount: Number(i.amount) || 0, type: i.type || '', symbol: safe(i.symbol).toUpperCase(), units: Number(i.units) || 0};
+    const x = {name: safe(i.name), amount: Number(i.amount) || 0, type: i.type || '', symbol: safe(i.symbol).toUpperCase(), units: Number(i.units) || 0, cost: Number(i.cost) || 0};
     if (!hit) addRow(i.month, x);
-    else sheet('Investments').getRange(hit.row, 2, 1, 5).setValues([[x.name, x.amount, x.type, x.symbol, x.units || '']]);
+    else {
+      sheet('Investments').getRange(1, 7).setValue('Amount paid');
+      sheet('Investments').getRange(hit.row, 2, 1, 6).setValues([[x.name, x.amount, x.type, x.symbol, x.units || '', x.cost || '']]);
+    }
     return getData(i.month);
   });
 }
@@ -182,17 +188,18 @@ function recap(list) {
 }
 function options() {
   const meta = {};
-  if (sheet('Items')) rows('Items').forEach(({v}) => meta[v[0]] = {icon: String(v[1])});
+  if (sheet('Items')) rows('Items').forEach(({v}) => meta[v[0]] = {icon: String(v[1]), due: Number(v[2]) || 0});
   return {meta};
 }
 function saveOptions(name, m) {
   let sh = sheet('Items');
   if (!sh) { sh = ss().insertSheet('Items'); sh.getRange(1, 1, 1, 2).setValues([['Item', 'Icon']]); }
   const hit = rows('Items').find(r => String(r.v[0]) === name);
-  sh.getRange(hit ? hit.row : sh.getLastRow() + 1, 1, 1, 2).setValues([[name, m.icon]]);
+  sh.getRange(1, 3).setValue('Due day');
+  sh.getRange(hit ? hit.row : sh.getLastRow() + 1, 1, 1, 3).setValues([[name, m.icon, m.due || '']]);
 }
 
-const DEFAULTS = {title: 'Family Budget', members: 'Person 1, Person 2', currency: '$', locale: 'en-US', color: '#e2b48f', bg: '#153a37', font: 'classic'};
+const DEFAULTS = {title: 'Family Budget', members: 'Person 1, Person 2', currency: '$', locale: 'en-US', color: '#e2b48f', bg: 'auto', font: 'classic'};
 function settings() {
   const s = {...DEFAULTS};
   const sh = sheet('Settings');
@@ -271,7 +278,7 @@ function funds() {
 }
 function searchFunds(text) {
   const words = String(text).toLowerCase().split(/\s+/).filter(Boolean);
-  return funds().filter(f => words.every(w => f.name.toLowerCase().includes(w)))
+  return funds().filter(f => f.code.toLowerCase() === words[0] || words.every(w => f.name.toLowerCase().includes(w)))
     .sort((a, b) => b.tradeable - a.tradeable || String(b.date).localeCompare(a.date)).slice(0, 15);
 }
 // Deposits and bonds: amount plus simple interest after tax. Stored as "rate|tax|start date"
