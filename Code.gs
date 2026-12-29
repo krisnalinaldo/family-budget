@@ -1,4 +1,4 @@
-const VERSION = 21; // must match Index.html
+const VERSION = 22; // must match Index.html
 // Only needed if this script was NOT opened from inside your Google Sheet.
 const SHEET_ID = 'PASTE_YOUR_ID_HERE';
 let BOOK, ZONE, CACHE = null;
@@ -8,7 +8,13 @@ const sheet = n => ss().getSheetByName(n);
 const read = n => sheet(n).getDataRange().getValues().map((v, i) => ({row: i + 1, v})).slice(1).filter(r => r.v[0] !== '');
 const rows = n => !CACHE ? read(n) : CACHE[n] || (CACHE[n] = read(n));
 const fmt = (d, f) => Utilities.formatDate(d, zone(), f);
-const ym = d => d instanceof Date ? fmt(d, 'yyyy-MM') : String(d);
+const MONTHS = new Map();
+const ym = d => {
+  if (!(d instanceof Date)) return String(d);
+  const t = d.getTime();
+  if (!MONTHS.has(t)) MONTHS.set(t, fmt(d, 'yyyy-MM'));
+  return MONTHS.get(t);
+};
 const safe = s => String(s || '').trim().replace(/^=/, "'=");
 const months = () => [...new Set(rows('Budget').map(r => ym(r.v[0])))].sort();
 
@@ -295,30 +301,46 @@ function unitPrice(x, code) {
   const q = 'GOOGLEFINANCE("' + s + '"';
   return cellPrice(s + ' in ' + code, '=' + q + ')*IF(' + q + ',"currency")="' + code + '",1,GOOGLEFINANCE("CURRENCY:"&' + q + ',"currency")&"' + code + '"))');
 }
+// a fund's latest price, remembered for an hour so the large price file is rarely downloaded
+function fund(code) {
+  const cache = CacheService.getScriptCache(), hit = cache.get('F' + code);
+  if (hit) return JSON.parse(hit);
+  const f = funds().find(f => f.code === code);
+  if (f) cache.put('F' + code, JSON.stringify(f), 3600);
+  return f;
+}
 // Updates this month's values only, so past months stay as they were
 function refreshPrices(month) {
-  return locked(() => {
-    const now = fmt(new Date(), 'yyyy-MM');
-    month = month || now;
-    const failed = [], dates = [];
-    if (month === now && investments().some(x => x.type)) {
-      carry(month);
-      const code = currencyCode();
-      investments().filter(x => x.m === month && x.type && x.units).forEach(x => {
-        let price = 0;
-        let value = 0;
-        try {
-          if (x.type === 'deposit' || x.type === 'bond') value = withInterest(x);
-          else if (x.type === 'fund') {
-            const f = funds().find(f => f.code === x.symbol);
-            if (f) { price = f.nav * fx(f.currency, code); dates.push(f.date); }
+  const now = fmt(new Date(), 'yyyy-MM');
+  month = month || now;
+  const failed = [], values = {}, prices = {};
+  if (month === now) {
+    const all = investments(), ms = all.map(x => x.m).filter(m => m <= month).sort(), from = ms[ms.length - 1];
+    const list = all.filter(x => x.m === from && x.type && x.units), code = list.length ? currencyCode() : '';
+    list.forEach(x => {
+      let value = 0;
+      try {
+        if (x.type === 'deposit' || x.type === 'bond') value = withInterest(x);
+        else {
+          let price = 0, date = '';
+          if (x.type === 'fund') {
+            const f = fund(x.symbol);
+            if (f) { price = f.nav * fx(f.currency, code); date = f.date; }
           } else price = unitPrice(x, code);
-          value = value || price * x.units;
-        } catch (e) { console.warn(x.name + ': ' + e); }
-        if (value > 0) sheet('Investments').getRange(x.row, 3).setValue(Math.round(value));
-        else failed.push(x.name);
-      });
+          value = price * x.units;
+          if (price) prices[x.name] = {price, date};
+        }
+      } catch (e) { console.warn(x.name + ': ' + e); }
+      if (value > 0) values[x.name] = Math.round(value);
+      else failed.push(x.name);
+    });
+  }
+  return locked(() => {
+    if (Object.keys(values).length) {
+      carry(month);
+      investments().filter(x => x.m === month && values[x.name] && values[x.name] !== x.amount)
+        .forEach(x => sheet('Investments').getRange(x.row, 3).setValue(values[x.name]));
     }
-    return {...getData(month), failed, navDate: dates.sort()[0] || '', checked: fmt(new Date(), 'HH:mm')};
+    return {...getData(month), failed, prices, checked: fmt(new Date(), 'HH:mm')};
   });
 }
