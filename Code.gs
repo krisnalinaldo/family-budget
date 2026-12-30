@@ -1,4 +1,4 @@
-const VERSION = 22; // must match Index.html
+const VERSION = 24; // must match Index.html
 // Only needed if this script was NOT opened from inside your Google Sheet.
 const SHEET_ID = 'PASTE_YOUR_ID_HERE';
 let BOOK, ZONE, CACHE = null;
@@ -31,7 +31,18 @@ function getData(month) {
   CACHE = {};
   try { return build(month); } finally { CACHE = null; }
 }
+// every record gets a permanent ID (same columns as v23), written only when one is missing
+function ensureIds() {
+  [['Budget', 7], ['Transactions', 7], ['Investments', 8]].forEach(([name, col]) => {
+    const list = rows(name), missing = list.filter(r => !r.v[col - 1]);
+    if (!missing.length) return;
+    const sh = sheet(name);
+    sh.getRange(1, col).setValue('ID');
+    missing.forEach(r => { const id = Utilities.getUuid(); sh.getRange(r.row, col).setValue(id); r.v[col - 1] = id; });
+  });
+}
 function build(month) {
+  ensureIds();
   const all = months(), now = fmt(new Date(), 'yyyy-MM');
   month = month || all[all.length - 1] || now;
   const iv = investments(), ms = [...new Set(iv.map(x => x.m))].filter(m => m <= month).sort();
@@ -41,9 +52,9 @@ function build(month) {
     history: ms.slice(-6).map(m => [m, total(m)]),
     recap: recap([...all.filter(m => m <= month)].slice(-6)),
     items: rows('Budget').filter(r => ym(r.v[0]) === month)
-      .map(r => ({row: r.row, type: String(r.v[1]), name: String(r.v[2]), pic: String(r.v[3]), planned: +r.v[4], usual: +r.v[5] || 0})),
+      .map(r => ({id: String(r.v[6] || ''), row: r.row, type: String(r.v[1]), name: String(r.v[2]), pic: String(r.v[3]), planned: +r.v[4], usual: +r.v[5] || 0})),
     tx: rows('Transactions').filter(r => r.v[0] instanceof Date && ym(r.v[0]) === month).sort((a, b) => b.v[0] - a.v[0] || b.row - a.row)
-      .map(r => ({row: r.row, iso: fmt(r.v[0], 'yyyy-MM-dd'), date: fmt(r.v[0], 'd MMM'), type: String(r.v[1]), cat: String(r.v[2]), amount: Number(r.v[3]) || 0, pic: String(r.v[4]), note: String(r.v[5] || '')}))};
+      .map(r => ({id: String(r.v[6] || ''), row: r.row, iso: fmt(r.v[0], 'yyyy-MM-dd'), date: fmt(r.v[0], 'd MMM'), type: String(r.v[1]), cat: String(r.v[2]), amount: Number(r.v[3]) || 0, pic: String(r.v[4]), note: String(r.v[5] || '')}))};
 }
 let OP = null;
 function locked(fn) {
@@ -60,22 +71,36 @@ function locked(fn) {
 }
 function applyChange(op) {
   const changes = {addEntry, editEntry, deleteEntry, saveItem, setSkip, deleteItem, saveInvestment, deleteInvestment};
+  if (!op || !Object.prototype.hasOwnProperty.call(changes, op.fn) || !Array.isArray(op.args)) throw new Error('Invalid change');
+  validateChange_(op);
   OP = op;
   return changes[op.fn](...op.args);
 }
 function addEntry(e) {
   return locked(() => {
+    // the record's ID is the change's ID, so a retry can never add it twice
+    if (OP && rows('Transactions').some(r => r.v[6] === OP.id)) return getData(e.date.slice(0, 7));
     const date = Utilities.parseDate(e.date + ' 12:00', ss().getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm');
-    sheet('Transactions').appendRow([date, e.type, e.cat, Number(e.amount), e.pic, safe(e.note)]);
+    sheet('Transactions').appendRow([date, e.type, e.cat, Number(e.amount), e.pic, safe(e.note), OP ? OP.id : Utilities.getUuid()]);
     return getData(e.date.slice(0, 7));
   });
 }
 // Finds an entry by its contents, so it still works if rows have moved
 function findEntry(t) {
-  const list = rows('Transactions').filter(r => r.v[0] instanceof Date && fmt(r.v[0], 'yyyy-MM-dd') === t.iso &&
-    String(r.v[1]) === String(t.type) && String(r.v[2]) === String(t.cat) && Number(r.v[3]) === Number(t.amount) && String(r.v[4]) === String(t.pic));
-  const hit = list.find(r => r.row === t.row) || list[0];
-  return hit ? hit.row : 0;
+  const same = v => v[0] instanceof Date && fmt(v[0], 'yyyy-MM-dd') === t.iso && String(v[1]) === String(t.type) &&
+    String(v[2]) === String(t.cat) && Number(v[3]) === Number(t.amount) && String(v[4]) === String(t.pic) && String(v[5] || '') === String(t.note || '');
+  if (!t.id) { const old = rows('Transactions').find(r => same(r.v)); return old ? old.row : 0; }
+  const hit = rows('Transactions').find(r => String(r.v[6]) === t.id);
+  if (!hit) return 0;
+  if (!same(hit.v)) throw new Error('This entry was changed on another device. Reopen it and try again.');
+  return hit.row;
+}
+function budgetRow(i) {
+  const hit = rows('Budget').find(r => i.id ? String(r.v[6]) === i.id : r.row === i.row);
+  const now = hit && [String(hit.v[1]), String(hit.v[2]), String(hit.v[3]), +hit.v[4], +hit.v[5] || 0];
+  if (!hit || ym(hit.v[0]) !== i.month || String(hit.v[2]) !== String(i.old) || (i.before && i.before.some((v, k) => String(v) !== String(now[k]))))
+    throw new Error('This budget item was changed on another device. Reopen it and try again.');
+  return hit.row;
 }
 function deleteEntry(t, month) {
   return locked(() => {
@@ -89,11 +114,14 @@ function deleteEntry(t, month) {
 }
 function saveItem(i) {
   return locked(() => {
-    const sh = sheet('Budget'), row = i.row || sh.getLastRow() + 1;
+    const sh = sheet('Budget');
+    if (!i.row && OP && rows('Budget').some(r => r.v[6] === OP.id)) return getData(i.month);
+    const row = i.row ? budgetRow(i) : sh.getLastRow() + 1;
     if (i.row && String(sh.getRange(row, 3).getValue()) !== String(i.old)) throw new Error('The sheet changed. Reopen the app.');
     sh.getRange(row, 1).setNumberFormat('@');
     const planned = Number(i.planned) || 0, usual = !planned && i.row ? sh.getRange(row, 6).getValue() : '';
     sh.getRange(row, 1, 1, 6).setValues([[i.month, i.type, safe(i.name), i.pic, planned, usual]]);
+    if (!i.row) sh.getRange(row, 7).setValue(OP ? OP.id : Utilities.getUuid());
     if (i.meta) saveOptions(safe(i.name), i.meta);
     if (i.row && String(i.old) !== i.name.trim())
       rows('Transactions').filter(r => r.v[0] instanceof Date && ym(r.v[0]) === i.month && r.v[1] === i.type && String(r.v[2]) === String(i.old))
@@ -111,16 +139,17 @@ function newMonth() {
     const sh = sheet('Budget'), start = sh.getLastRow() + 1;
     sh.getRange(start, 1, copy.length, 1).setNumberFormat('@');
     sh.getRange(start, 1, copy.length, 5).setValues(copy);
+    sh.getRange(start, 7, copy.length, 1).setValues(copy.map(() => [Utilities.getUuid()]));
     return getData(next);
   });
 }
-const investments = () => rows('Investments').map(r => ({row: r.row, m: ym(r.v[0]), name: String(r.v[1]), amount: +r.v[2] || 0,
+const investments = () => rows('Investments').map(r => ({id: String(r.v[7] || ''), row: r.row, m: ym(r.v[0]), name: String(r.v[1]), amount: +r.v[2] || 0,
   type: String(r.v[3] || ''), symbol: String(r.v[4] || ''), units: +r.v[5] || 0, cost: +r.v[6] || 0}));
 function addRow(month, x) {
   const sh = sheet('Investments'), row = sh.getLastRow() + 1;
   sh.getRange(row, 1).setNumberFormat('@');
   sh.getRange(1, 7).setValue('Amount paid');
-  sh.getRange(row, 1, 1, 7).setValues([[month, x.name, x.amount, x.type || '', x.symbol || '', x.units || '', x.cost || '']]);
+  sh.getRange(row, 1, 1, 8).setValues([[month, x.name, x.amount, x.type || '', x.symbol || '', x.units || '', x.cost || '', x.id || Utilities.getUuid()]]);
 }
 // copies the latest earlier balances into this month, once
 function carry(month) {
@@ -133,8 +162,10 @@ function carry(month) {
 function saveInvestment(i) {
   return locked(() => {
     carry(i.month);
-    const hit = investments().find(x => x.m === i.month && x.name === i.old);
+    const hit = investments().find(x => x.m === i.month && (i.id ? x.id === i.id : x.name === i.old));
+    if (i.id && !hit) throw new Error('This account was changed on another device. Reopen it and try again.');
     const x = {name: safe(i.name), amount: Number(i.amount) || 0, type: i.type || '', symbol: safe(i.symbol).toUpperCase(), units: Number(i.units) || 0, cost: Number(i.cost) || 0};
+    if (investments().some(v => v.m === i.month && v.name === x.name && (!hit || v.row !== hit.row))) throw new Error('You already have an account with this name.');
     if (!hit) addRow(i.month, x);
     else {
       sheet('Investments').getRange(1, 7).setValue('Amount paid');
@@ -145,9 +176,7 @@ function saveInvestment(i) {
 }
 function deleteItem(i) {
   return locked(() => {
-    const sh = sheet('Budget'), v = sh.getRange(i.row, 1, 1, 3).getValues()[0];
-    if (ym(v[0]) !== i.month || String(v[2]) !== String(i.old)) throw new Error('The sheet changed. Reopen the app.');
-    sh.deleteRow(i.row);
+    sheet('Budget').deleteRow(budgetRow(i));
     return getData(i.month);
   });
 }
@@ -158,9 +187,9 @@ function deleteInvestment(i) {
     const list = iv.filter(x => x.m === from);
     if (list.length < 2) throw new Error('This is your only account. Set its balance to 0 instead.');
     if (from !== i.month) {
-      list.filter(x => x.name !== i.old).forEach(x => addRow(i.month, x));
+      list.filter(x => i.id ? x.id !== i.id : x.name !== i.old).forEach(x => addRow(i.month, x));
     } else {
-      const hit = list.find(x => x.name === i.old);
+      const hit = list.find(x => i.id ? x.id === i.id : x.name === i.old);
       if (hit) sheet('Investments').deleteRow(hit.row);
     }
     return getData(i.month);
@@ -168,11 +197,11 @@ function deleteInvestment(i) {
 }
 function setSkip(i) {
   return locked(() => {
-    const sh = sheet('Budget'), v = sh.getRange(i.row, 1, 1, 6).getValues()[0];
+    const sh = sheet('Budget'), row = budgetRow(i), v = sh.getRange(row, 1, 1, 6).getValues()[0];
     if (ym(v[0]) !== i.month || String(v[2]) !== String(i.old)) throw new Error('The sheet changed. Reopen the app.');
     sh.getRange(1, 6).setValue('Usual (skipped)');
     const pair = i.skip ? [0, +v[4] || +v[5] || 0] : [+v[5] || 0, ''];
-    sh.getRange(i.row, 5, 1, 2).setValues([pair]);
+    sh.getRange(row, 5, 1, 2).setValues([pair]);
     return getData(i.month);
   });
 }
@@ -331,16 +360,33 @@ function refreshPrices(month) {
           if (price) prices[x.name] = {price, date};
         }
       } catch (e) { console.warn(x.name + ': ' + e); }
-      if (value > 0) values[x.name] = Math.round(value);
+      if (value > 0) values[x.name] = {value: Math.round(value), key: x.type + x.symbol + x.units};
       else failed.push(x.name);
     });
   }
   return locked(() => {
     if (Object.keys(values).length) {
       carry(month);
-      investments().filter(x => x.m === month && values[x.name] && values[x.name] !== x.amount)
-        .forEach(x => sheet('Investments').getRange(x.row, 3).setValue(values[x.name]));
+      investments().filter(x => x.m === month && values[x.name] && values[x.name].key === x.type + x.symbol + x.units && values[x.name].value !== x.amount)
+        .forEach(x => sheet('Investments').getRange(x.row, 3).setValue(values[x.name].value));
     }
     return {...getData(month), failed, prices, checked: fmt(new Date(), 'HH:mm')};
   });
+}
+function validateChange_(op) {
+  const [x,y]=op.args;
+  const text=(v,max=200)=>typeof v==='string' && v.length<=max && !/^\s*=/.test(v);
+  const num=(v,min=0)=>v!=='' && v!==null && Number.isFinite(Number(v)) && Number(v)>=min && Number(v)<=1e15;
+  const month=m=>typeof m==='string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+  const type=t=>['Income','Expense'].includes(t);
+  const date=d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
+  const entry=e=>e && date(e.date) && type(e.type) && text(e.cat) && e.cat.trim() && num(e.amount,0.000001) && text(e.pic) && text(e.note,2000);
+  let ok=!!x && month(op.month);
+  if(op.fn==='addEntry') ok=ok && entry(x);
+  else if(op.fn==='editEntry') ok=ok && !!x.id && entry(y);
+  else if(op.fn==='deleteEntry') ok=ok && !!x.id;
+  else if(op.fn==='saveItem') ok=ok && month(x.month) && type(x.type) && text(x.name) && x.name.trim() && text(x.pic) && num(x.planned) && (!x.row||!!x.id) && (!x.meta || (text(x.meta.icon) && num(x.meta.due) && +x.meta.due<=31));
+  else if(op.fn==='saveInvestment') ok=ok && month(x.month) && text(x.name) && x.name.trim() && num(x.amount) && num(x.units||0) && num(x.cost||0) && text(x.symbol||'') && ['', 'fund','deposit','bond','stock','gold','crypto','currency'].includes(x.type);
+  else ok=ok && month(x.month) && !!x.id;
+  if(!ok) throw new Error('Invalid financial data. Check your inputs.');
 }

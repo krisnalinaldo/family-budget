@@ -138,6 +138,16 @@ button,.item,nav{-webkit-tap-highlight-color:transparent;touch-action:manipulati
 body{background-color:var(--bg)}
 #view{display:flex;flex-direction:column}#view .col{display:contents}
 @media(min-width:820px){#view{display:grid}#view .col{display:block}}
+/* phone dock: a solid floating bar with a soft pill that slides to the open tab */
+.lens,.tick{display:none}
+@media(max-width:819px){
+nav{background:var(--sheet);border-radius:30px;padding:6px;box-shadow:0 8px 28px #0003;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+nav button{position:relative;z-index:1;border-radius:24px;padding:7px 2px 5px;transition:color .2s,transform .18s ease-out}
+nav button.on{background:none}nav button.pressed{transform:scale(.93)}
+.lens{display:block;position:absolute;left:0;top:0;border-radius:24px;background:var(--fill);pointer-events:none;transition:translate .32s cubic-bezier(.22,1,.36,1),width .32s cubic-bezier(.22,1,.36,1)}
+.tick{display:block;position:absolute;z-index:2;opacity:0;overflow:hidden;-webkit-tap-highlight-color:transparent}
+.tick input{position:absolute;pointer-events:none}
+}
 </style></head><body>
 <div id="msg" onclick="tapMsg(event)"></div>
 <header><h1 id="title">Summary</h1><div><button id="set" class="link" onclick="prefs()" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M18.54 10.13L21.09 10.56L21.09 13.44L18.54 13.87L17.95 15.3L19.44 17.41L17.41 19.44L15.3 17.95L13.87 18.54L13.44 21.09L10.56 21.09L10.13 18.54L8.7 17.95L6.59 19.44L4.56 17.41L6.05 15.3L5.46 13.87L2.91 13.44L2.91 10.56L5.46 10.13L6.05 8.7L4.56 6.59L6.59 4.56L8.7 6.05L10.13 5.46L10.56 2.91L13.44 2.91L13.87 5.46L15.3 6.05L17.41 4.56L19.44 6.59L17.95 8.7z"/></svg></button><button id="hide" onclick="privacy()" aria-label="Hide amounts"></button><button id="add" aria-label="Add" onclick="D&&(tab==='invest'?invest(-1):tab==='plan'?planAdd('Expense'):entry())">+</button></div></header>
@@ -217,7 +227,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const sum=(a,k)=>a.reduce((s,x)=>s+x[k],0);
 let D, tab='home', ver=0, syncing=false;
 // Changes show on screen at once, then are saved to the sheet one by one
-const VERSION=22;
+const VERSION=24;
 const checkVersion=d=>{outdated=!!d&&d.version!==VERSION;if(outdated)toast(OLD)};
 let queue=[], running=false, loading=false;
 function toast(text,ms){$('msg').textContent=text;if(ms)setTimeout(()=>{if($('msg').textContent===text)$('msg').textContent=''},ms)}
@@ -245,7 +255,7 @@ function call(fn,...a){
   if(fn==='getData'||fn==='newMonth'){
     if(queue.length){idle();if(D)$('month').value=D.month;return}
     loading=true;ver++;$('box').close();toast(fn==='newMonth'?'Creating month…':'Loading…');
-    send(fn,a,d=>{loading=false;D=d;toast('');draw();checkVersion(d);const left=load('pending',[]);if(left.length&&!queue.length){queue=left;toast('Saving your last changes…');pump()}},e=>{loading=false;toast(e.message+' (tap to close)')});
+    send(fn,a,d=>{loading=false;D=d;toast('');draw();checkVersion(d);const left=load('pending',[]);if(!outdated&&left.length&&!queue.length){queue=left;toast('Saving your last changes…');pump()}},e=>{loading=false;toast(e.message+' (tap to close)')});
     return;
   }
   if(outdated){$('box').close();toast(OLD);return}
@@ -305,12 +315,12 @@ const signed=v=>(v<0?'−':'+')+rp(Math.abs(v));
 function gainLine(x){
   const paid=paidFor(x);if(!paid)return '';
   const g=x.amount-paid;
-  return `<div class="gain ${g<0?'over':'up'}">${signed(g)} (${(g/paid*100).toFixed(1)}%) on ${rp(paid)} paid</div>`;
+  return `<div class="gain ${g<0?'over':'up'}">${signed(g)} (${hidden?'••••':(g/paid*100).toFixed(1)+'%'}) on ${rp(paid)} paid</div>`;
 }
 function totalGain(){
   const list=D.inv.filter(x=>paidFor(x));if(!list.length)return '';
   const paid=list.reduce((s,x)=>s+paidFor(x),0), g=sum(list,'amount')-paid;
-  return `<small class="${g<0?'over':'up'}">${g<0?'Loss':'Gain'} ${signed(g)} (${(g/paid*100).toFixed(1)}%)${list.length<D.inv.filter(x=>x.amount).length?' on accounts with a paid amount':''}</small>`;
+  return `<small class="${g<0?'over':'up'}">${g<0?'Loss':'Gain'} ${signed(g)} (${hidden?'••••':(g/paid*100).toFixed(1)+'%'})${list.length<D.inv.filter(x=>x.amount).length?' on accounts with a paid amount':''}</small>`;
 }
 const HINTS={fund:['','Units you own'],deposit:['',''],bond:['',''],stock:['Ticker, e.g. IDX:BBCA or NASDAQ:AAPL','Number of shares (1 lot = 100)'],gold:['','Grams'],crypto:['Code, e.g. BTC or ETH','Amount of coins'],currency:['Code, e.g. USD or SGD','Amount held']};
 let priceInfo=null, stale=true;
@@ -364,14 +374,14 @@ function invest(n){
       $('fundpick').onchange=()=>{const f=list.find(f=>f.code===$('fundpick').value);if(!f)return;$('symbol').value=f.code;if(!$('name').value)$('name').value=f.name;$('hint').textContent='Selected: '+f.name};
     },e=>{$('hint').textContent='Search failed: '+e.message});
   },500)};
-  if(n>=0)$('rm').onclick=()=>confirmRemove(x.name,'deleteInvestment',{old:x.name,month:D.month});
+  if(n>=0)$('rm').onclick=()=>confirmRemove(x.name,'deleteInvestment',{id:x.id,old:x.name,month:D.month});
   $('ok').onclick=()=>{
     const type=$('kind').value, rate=isRate(type), num=i=>parseFloat($(i).value.replace(',','.'));
     const units=rate?+val('amount'):num('units')||0;
     const symbol=type==='gold'?'':rate?[num('rate'),num('tax')||0,$('start').value].join('|'):$('symbol').value.trim().toUpperCase();
     if(rate&&(!(num('rate')>0)||!$('start').value))return toast('Fill in the interest rate and start date',2500);
     if(!$('name').value.trim()||(type&&(!units||(type!=='gold'&&!symbol))))return toast('Fill in the name, code and quantity',2500);
-    call('saveInvestment',{month:D.month,old:x.name,name:$('name').value,amount:rate?units:type?Math.round(x.amount||0):val('amount'),type,symbol,units,cost:rate?0:+val('cost')||0});
+    call('saveInvestment',{id:x.id,month:D.month,old:x.name,name:$('name').value,amount:rate?units:type?Math.round(x.amount||0):val('amount'),type,symbol,units,cost:rate?0:+val('cost')||0});
   };
   $('box').showModal();
 }
@@ -515,7 +525,8 @@ function draw(){
   $('hide').setAttribute('aria-label',hidden?'Show amounts':'Hide amounts');
   $('month').innerHTML=D.months.slice().reverse().map(m=>`<option value="${m}">${new Date(m+'-01T12:00').toLocaleString('en',{month:'long',year:'numeric'})}</option>`).join('');
   $('month').value=D.month;
-  ['home','plan','invest'].forEach(t=>$(t).className=t===tab?'on':'');
+  ['home','plan','invest'].forEach(t=>$(t).classList.toggle('on',t===tab));
+  moveLens();
   $('title').textContent={home:'Summary',plan:'Budget',invest:'Investments'}[tab];
   const inc=D.items.filter(i=>i.type==='Income'), ex=D.items.filter(i=>i.type==='Expense'), out=D.tx.filter(t=>t.type==='Expense');
   const spent=c=>sum(out.filter(t=>t.cat===c),'amount');
@@ -570,9 +581,9 @@ function item(row,type){
   $('box').innerHTML=`<b>${row?'Edit':'Add'} ${i.type.toLowerCase()}</b><input id="name" placeholder="Name" value="${esc(i.name)}"><input id="planned" placeholder="Amount" aria-label="Amount" inputmode="numeric" value="${Math.round(i.planned)}" oninput="money(this)"><select id="pic">${pics(i.pic)}</select>${extra(i)}${row&&(i.usual||i.planned)?`<button class="full" id="skip">${i.usual?'Restore '+rp(i.usual):'Already paid / skip this month'}</button>`:''}<button class="main full" id="ok">Save</button>${row?'<button class="link full over" id="rm">Remove item</button>':''}<button class="link full" onclick="box.close()">Cancel</button>`;
   money($('planned'));
   segment('pic');
-  if(row&&(i.usual||i.planned))$('skip').onclick=()=>call('setSkip',{row,old:i.name,month:D.month,skip:!i.usual});
-  if(row)$('rm').onclick=()=>confirmRemove(i.name,'deleteItem',{row,old:i.name,month:D.month});
-  $('ok').onclick=()=>{if($('name').value.trim())call('saveItem',{row,old:i.name,month:D.month,type:i.type,name:$('name').value,pic:$('pic').value,planned:val('planned'),meta:i.type==='Expense'?{icon:$('icon').value,due:Math.min(31,parseInt($('due').value)||0)}:null})};
+  if(row&&(i.usual||i.planned))$('skip').onclick=()=>call('setSkip',{id:i.id,before:row?[i.type,i.name,i.pic,i.planned,i.usual]:null,row,old:i.name,month:D.month,skip:!i.usual});
+  if(row)$('rm').onclick=()=>confirmRemove(i.name,'deleteItem',{id:i.id,before:row?[i.type,i.name,i.pic,i.planned,i.usual]:null,row,old:i.name,month:D.month});
+  $('ok').onclick=()=>{if($('name').value.trim())call('saveItem',{id:i.id,before:row?[i.type,i.name,i.pic,i.planned,i.usual]:null,row,old:i.name,month:D.month,type:i.type,name:$('name').value,pic:$('pic').value,planned:val('planned'),meta:i.type==='Expense'?{icon:$('icon').value,due:Math.min(31,parseInt($('due').value)||0)}:null})};
   $('box').showModal();
 }
 function del(n){const t=D.tx[n];$('box').innerHTML=`<b>Delete ${esc(t.cat)}, ${rp(t.amount)}?</b><button class="main full" id="ok">Delete</button><button class="link full" onclick="box.close()">Keep</button>`;$('ok').onclick=()=>call('deleteEntry',t,D.month);$('box').showModal()}
@@ -734,6 +745,29 @@ addEventListener('resize',fitScreen);fitScreen();
 const SERVER_THEME=/*THEME*/null;
 applyTheme(SERVER_THEME||load('theme',null)||{});
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>applyTheme(D?cfg():SERVER_THEME||{}));
+// phone dock: sliding pill and a light tap you can feel
+const dock=document.querySelector('nav'), lens=document.createElement('span');lens.className='lens';lens.setAttribute('aria-hidden','true');dock.prepend(lens);
+const ticks={};
+function moveLens(){
+  const b=$(tab);if(!b.offsetWidth)return;
+  lens.style.width=b.offsetWidth+'px';lens.style.height=b.offsetHeight+'px';lens.style.translate=`${b.offsetLeft}px ${b.offsetTop}px`;
+  Object.entries(ticks).forEach(([id,t])=>{const x=$(id);Object.assign(t.style,{left:x.offsetLeft+'px',top:x.offsetTop+'px',width:x.offsetWidth+'px',height:x.offsetHeight+'px'})});
+}
+['home','plan','invest'].forEach(id=>{
+  const b=$(id), press=on=>b.classList.toggle('pressed',on);
+  let over=b;
+  if(navigator.vibrate)b.addEventListener('click',()=>{if(innerWidth<820)navigator.vibrate(8)}); // Android
+  else if(/iPhone|iPod/.test(navigator.userAgent)){
+    // iPhone only ticks for a real tap on a system switch, so an invisible one sits over each tab
+    const t=document.createElement('label'), box=document.createElement('input');
+    t.className='tick';t.setAttribute('aria-hidden','true');box.type='checkbox';box.setAttribute('switch','');box.tabIndex=-1;
+    box.onchange=()=>go(id);t.append(box);dock.append(t);ticks[id]=t;over=t;
+  }
+  over.addEventListener('pointerdown',()=>press(true));
+  ['pointerup','pointerleave','pointercancel'].forEach(e=>over.addEventListener(e,()=>press(false)));
+});
+addEventListener('resize',()=>setTimeout(moveLens));
+moveLens();
 // Live sync: check the sheet for changes while the app is on screen
 function sync(){
   if(!window.google||!D||queue.length||loading||syncing||document.hidden||$('box').open||document.activeElement?.id==='search')return;
@@ -744,7 +778,7 @@ function sync(){
     D=d;draw();
   }).withFailureHandler(()=>{syncing=false}).getData(D.month);
 }
-setInterval(sync,30000);
+setInterval(sync,15000);
 document.addEventListener('visibilitychange',sync);
 
 call('getData');
